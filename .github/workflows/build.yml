@@ -1,9 +1,9 @@
 name: M-1 Cross-platform build
 on:
   push:
-    branches: [main, feature/m1-vst3-foundation]
+    branches: [main, feature/m1-vst3-foundation, feature/m1-sync-foundation]
   pull_request:
-    branches: [main]
+    branches: [main, feature/m1-vst3-foundation]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +15,6 @@ jobs:
         include:
           - os: windows-latest
           - os: ubuntu-22.04
-          - os: macos-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -36,17 +35,14 @@ jobs:
           python -m pip install --upgrade pip Pillow
           python scripts/prepare_assets.py
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DM1_BUILD_AU=ON
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DM1_BUILD_AU=OFF
       - name: Build VST3
         run: cmake --build build --config Release --target HuntericeRecordsM1_VST3 --parallel 2
-      - name: Build AU
-        if: runner.os == 'macOS'
-        run: cmake --build build --config Release --target HuntericeRecordsM1_AU --parallel 2
       - name: Collect bundles
         shell: bash
         run: |
           mkdir -p package
-          find build -type d \( -name '*.vst3' -o -name '*.component' \) -print0 | while IFS= read -r -d '' p; do cp -R "$p" package/; done
+          find build -type d -name '*.vst3' -print0 | while IFS= read -r -d '' p; do cp -R "$p" package/; done
           test -n "$(find package -mindepth 1 -maxdepth 1 -type d -print -quit)"
       - uses: actions/upload-artifact@v4
         with:

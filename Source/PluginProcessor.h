@@ -8,7 +8,7 @@
 class HuntericeRecordsM1AudioProcessor final : public juce::AudioProcessor {
 public:
  using juce::AudioProcessor::processBlock;
- struct Track { juce::AudioBuffer<float> audio; double rate=48000.0; juce::String path; std::vector<float> peaks; };
+ struct Track { juce::AudioBuffer<float> audio; double rate=48000.0; double sourceBpm=120.0; juce::String path; std::vector<float> peaks; };
  HuntericeRecordsM1AudioProcessor(); ~HuntericeRecordsM1AudioProcessor() override;
  void prepareToPlay(double,int) override; void releaseResources() override {}
  bool isBusesLayoutSupported(const BusesLayout&) const override;
@@ -24,13 +24,13 @@ public:
  void loadTrackAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
  bool loadTrack(int,const juce::File&,juce::String&);
  std::shared_ptr<const Track> getTrack(int) const;
- void adjustBpm(int,double); double getBpm(int) const; void seek(int,double); double position(int) const; void collectRetired();
+ void adjustBpm(int,double); double getBpm(int) const; void setSyncEnabled(bool) noexcept; bool isSyncEnabled() const noexcept; double playbackRate(int) const noexcept; void seek(int,double); double position(int) const; void collectRetired();
  static juce::AudioProcessorValueTreeState::ParameterLayout makeParameters();
 private:
  void restorePath(int,juce::String);
  std::shared_ptr<Track> a,b; std::vector<std::shared_ptr<Track>> retired; std::mutex retiredMutex;
  juce::ThreadPool imports{1};
- std::atomic<double> bpmA{120.0},bpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0};
+ std::atomic<double> bpmA{120.0},bpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0}; std::atomic<bool> syncEnabled{false};
  double rate=48000.0, fallbackTime=0.0;
  juce::SmoothedValue<float> gainA,gainB,panA,panB;
  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HuntericeRecordsM1AudioProcessor)

@@ -9,7 +9,7 @@ private:
  class Wave:public juce::Component{public:Wave(HuntericeRecordsM1AudioProcessor&p,int i):proc(p),index(i){}void paint(juce::Graphics&)override;void mouseDown(const juce::MouseEvent&)override;private:HuntericeRecordsM1AudioProcessor&proc;int index;};
  void timerCallback()override;void choose(int);void statusText(juce::String);
  HuntericeRecordsM1AudioProcessor&proc;juce::Image chassis,duArt;Dial color,scratch,mixA,panA,mixB,panB;Wave waveA,waveB;
- juce::TextButton loadA{"D"},loadB{"D"},downA{"◀"},upA{"▶"},downB{"◀"},upB{"▶"},mkA{"MK"},mkB{"MK"};juce::ImageButton du;juce::Label bpmA,bpmB,status;
+ juce::TextButton loadA{"D"},loadB{"D"},downA{"◀"},upA{"▶"},downB{"◀"},upB{"▶"},mkA{"MK"},mkB{"MK"},sync{"SYNC"};juce::ImageButton du;juce::Label bpmA,bpmB,status;
  std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attach[6];std::unique_ptr<juce::FileChooser> chooser;
  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HuntericeRecordsM1AudioProcessorEditor)
 };
