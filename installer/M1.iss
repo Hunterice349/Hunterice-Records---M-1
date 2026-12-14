@@ -37,14 +37,14 @@ var
 begin
   for Drive := 'D' to 'Z' do
   begin
-    if DirExists(Drive + ':\\') then
+    if DirExists(Drive + ':\') then
     begin
-      Result := Drive + ':\\VST3';
+      Result := Drive + ':\VST3';
       exit;
     end;
   end;
   { Fallback only for display. The validation below will reject C:. }
-  Result := ExpandConstant('{userdocs}\\M-1-VST3');
+  Result := ExpandConstant('{userdocs}\M-1-VST3');
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -71,7 +71,7 @@ begin
       exit;
     end;
 
-    if not DirExists(DriveLetter + ':\\') then
+    if not DirExists(DriveLetter + ':\') then
     begin
       MsgBox('The selected drive is not available. Connect the drive and choose another folder.', mbError, MB_OK);
       Result := False;
@@ -93,5 +93,5 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
-    MsgBox('M-1 was installed on the selected drive.\n\nImportant: because this is a custom VST3 location, add the folder containing "Hunterice Records M-1.vst3" to your DAW VST3 scan paths, then rescan plugins. Some DAWs only scan standard VST3 folders automatically.', mbInformation, MB_OK);
+    MsgBox('M-1 was installed on the selected drive.' + #13#10 + #13#10 + 'Important: because this is a custom VST3 location, add the folder containing "Hunterice Records M-1.vst3" to your DAW VST3 scan paths, then rescan plugins. Some DAWs only scan standard VST3 folders automatically.', mbInformation, MB_OK);
 end;
