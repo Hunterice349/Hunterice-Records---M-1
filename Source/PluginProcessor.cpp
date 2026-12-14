@@ -24,7 +24,7 @@ void HuntericeRecordsM1AudioProcessor::prepareToPlay(double sr,int){rate=juce::j
 bool HuntericeRecordsM1AudioProcessor::isBusesLayoutSupported(const BusesLayout&l)const{auto o=l.getMainOutputChannelSet();return o==juce::AudioChannelSet::mono()||o==juce::AudioChannelSet::stereo();}
 void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>&out,juce::MidiBuffer&){
  juce::ScopedNoDenormals nd;out.clear();auto*ph=getPlayHead();if(!ph)return;auto pos=ph->getPosition();if(!pos||!pos->getIsPlaying()){fallbackTime=0;hostTime.store(0);return;}
- double t=pos->getTimeInSeconds().value_or(fallbackTime);fallbackTime=t+out.getNumSamples()/rate;hostTime.store(t);
+ auto timeInSeconds=pos->getTimeInSeconds();double t=timeInSeconds.hasValue()?timeInSeconds.getValue():fallbackTime;fallbackTime=t+out.getNumSamples()/rate;hostTime.store(t);
  auto ta=std::atomic_load(&a),tb=std::atomic_load(&b);if(!ta&&!tb)return;
  gainA.setTargetValue(std::pow(parameters.getRawParameterValue("mixA")->load(),2.0f)*.5f);gainB.setTargetValue(std::pow(parameters.getRawParameterValue("mixB")->load(),2.0f)*.5f);
  panA.setTargetValue(parameters.getRawParameterValue("panA")->load());panB.setTargetValue(parameters.getRawParameterValue("panB")->load());
@@ -41,7 +41,7 @@ void HuntericeRecordsM1AudioProcessor::loadTrackAsync(int i,const juce::File&f,s
 bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::String&e){
  if(i<0||i>1||!f.existsAsFile()){e="File not found";return false;}juce::AudioFormatManager fm;fm.registerBasicFormats();std::unique_ptr<juce::AudioFormatReader>rd(fm.createReaderFor(f));
  if(!rd||rd->sampleRate<8000||rd->sampleRate>96000||rd->lengthInSamples<1){e="Unsupported audio or sample rate (8–96 kHz supported)";return false;}
- int n=int(juce::jmin<juce::int64>(rd->lengthInSamples,rd->sampleRate*300.0));auto tr=std::make_shared<Track>();tr->audio.setSize(2,n);tr->audio.clear();tr->rate=rd->sampleRate;tr->path=f.getFullPathName();
+ int n=int(std::min<juce::int64>(rd->lengthInSamples,static_cast<juce::int64>(rd->sampleRate*300.0)));auto tr=std::make_shared<Track>();tr->audio.setSize(2,n);tr->audio.clear();tr->rate=rd->sampleRate;tr->path=f.getFullPathName();
  bool stereo=rd->numChannels>1;if(!rd->read(&tr->audio,0,n,0,true,stereo)){e="Audio decode failed";return false;}if(!stereo)tr->audio.copyFrom(1,0,tr->audio,0,0,n);
  tr->peaks.resize(640);for(size_t p=0;p<tr->peaks.size();++p){int s=int(p*n/tr->peaks.size()),z=juce::jmax(s+1,int((p+1)*n/tr->peaks.size()));float v=0;for(int c=0;c<2;++c)for(int j=s;j<juce::jmin(z,n);++j)v=juce::jmax(v,std::abs(tr->audio.getSample(c,j)));tr->peaks[p]=v;}
  auto old=i==0?std::atomic_exchange(&a,tr):std::atomic_exchange(&b,tr);if(old){std::lock_guard<std::mutex>l(retiredMutex);retired.push_back(std::move(old));}(i==0?bpmA:bpmB).store(120.0);e.clear();return true;
