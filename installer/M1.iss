@@ -33,18 +33,20 @@ Source: "{#PluginSource}\*"; DestDir: "{app}\Hunterice Records M-1.vst3"; Flags:
 [Code]
 function GetDefaultDir(Param: string): string;
 var
-  Drive: Char;
+  DriveCode: Integer;
+  DriveLetter: String;
 begin
-  for Drive := 'D' to 'Z' do
+  for DriveCode := Ord('D') to Ord('Z') do
   begin
-    if DirExists(Drive + ':\') then
+    DriveLetter := Chr(DriveCode);
+    if DirExists(DriveLetter + ':\\') then
     begin
-      Result := Drive + ':\VST3';
+      Result := DriveLetter + ':\\VST3';
       exit;
     end;
   end;
   { Fallback only for display. The validation below will reject C:. }
-  Result := ExpandConstant('{userdocs}\M-1-VST3');
+  Result := ExpandConstant('{userdocs}\\M-1-VST3');
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -83,18 +85,29 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  InstallPath: String;
+  DriveLetter: String;
+  DriveCode: Integer;
 begin
   Result := '';
-  if Length(Trim(WizardDirValue)) < 3 then
-    Result := 'Choose an installation folder on a drive other than C:'
-  else if Copy(Trim(WizardDirValue), 2, 1) <> ':' then
-    Result := 'Choose a local drive folder on a drive other than C:'
-  else
+  InstallPath := Trim(WizardDirValue);
+  if Length(InstallPath) < 3 then
   begin
-    if (Ord(Uppercase(Copy(Trim(WizardDirValue), 1, 1))[1]) < Ord('D')) or
-       (Ord(Uppercase(Copy(Trim(WizardDirValue), 1, 1))[1]) > Ord('Z')) then
-      Result := 'Choose an installation folder on a drive from D: to Z:.';
+    Result := 'Choose an installation folder on a drive other than C:.';
+    exit;
   end;
+  if Copy(InstallPath, 2, 1) <> ':' then
+  begin
+    Result := 'Choose a local drive folder on a drive other than C:.';
+    exit;
+  end;
+  DriveLetter := Uppercase(Copy(InstallPath, 1, 1));
+  DriveCode := Ord(DriveLetter[1]);
+  if (DriveCode < Ord('D')) or (DriveCode > Ord('Z')) then
+    Result := 'Choose an installation folder on a drive from D: to Z:.'
+  else if not DirExists(DriveLetter + ':\\') then
+    Result := 'The selected drive is not available. Connect it and choose another folder.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
