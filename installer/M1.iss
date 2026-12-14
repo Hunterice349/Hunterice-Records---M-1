@@ -39,14 +39,14 @@ begin
   for DriveCode := Ord('D') to Ord('Z') do
   begin
     DriveLetter := Chr(DriveCode);
-    if DirExists(DriveLetter + ':\\') then
+    if DirExists(DriveLetter + ':\') then
     begin
-      Result := DriveLetter + ':\\VST3';
+      Result := DriveLetter + ':\VST3';
       exit;
     end;
   end;
   { Fallback only for display. The validation below will reject C:. }
-  Result := ExpandConstant('{userdocs}\\M-1-VST3');
+  Result := ExpandConstant('{userdocs}\M-1-VST3');
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -106,7 +106,7 @@ begin
   DriveCode := Ord(DriveLetter[1]);
   if (DriveCode < Ord('D')) or (DriveCode > Ord('Z')) then
     Result := 'Choose an installation folder on a drive from D: to Z:.'
-  else if not DirExists(DriveLetter + ':\\') then
+  else if not DirExists(DriveLetter + ':\') then
     Result := 'The selected drive is not available. Connect it and choose another folder.';
 end;
 
