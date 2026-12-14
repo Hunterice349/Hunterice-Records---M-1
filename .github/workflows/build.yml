@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, feature/m1-vst3-foundation, feature/m1-sync-foundation]
   pull_request:
-    branches: [main]
+    branches: [main, feature/m1-vst3-foundation]
   workflow_dispatch:
 permissions:
   contents: read
