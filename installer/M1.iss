@@ -3,7 +3,7 @@
 #define MyAppPublisher "Hunterice Records"
 #define MyAppId "{{A4B5A12E-2C9F-4F85-9B22-0C1D8A7E11F0}"
 #ifndef PluginSource
-  #error PluginSource must point to the built .vst3 bundle directory.
+  #define PluginSource GetEnv("PLUGIN_SOURCE")
 #endif
 
 [Setup]
