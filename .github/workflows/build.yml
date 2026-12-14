@@ -1,0 +1,56 @@
+name: M-1 Cross-platform build
+on:
+  push:
+    branches: [main, feature/m1-vst3-foundation]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+          - os: ubuntu-22.04
+          - os: macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build pkg-config libarchive-tools libgtk-3-dev libasound2-dev libjack-jackd2-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxext-dev libxcomposite-dev libxcursor-dev libxinerama-dev libxrandr-dev libxrender-dev
+      - name: Windows RAR extractor
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install 7zip -y
+      - name: Prepare supplied artwork
+        run: |
+          python -m pip install --upgrade pip Pillow
+          python scripts/prepare_assets.py
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DM1_BUILD_AU=ON
+      - name: Build VST3
+        run: cmake --build build --config Release --target HuntericeRecordsM1_VST3 --parallel 2
+      - name: Build AU
+        if: runner.os == 'macOS'
+        run: cmake --build build --config Release --target HuntericeRecordsM1_AU --parallel 2
+      - name: Collect bundles
+        shell: bash
+        run: |
+          mkdir -p package
+          find build -type d \( -name '*.vst3' -o -name '*.component' \) -print0 | while IFS= read -r -d '' p; do cp -R "$p" package/; done
+          test -n "$(find package -mindepth 1 -maxdepth 1 -type d -print -quit)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hunterice-Records-M1-${{ runner.os }}
+          path: package/
+          if-no-files-found: error
+          retention-days: 14
