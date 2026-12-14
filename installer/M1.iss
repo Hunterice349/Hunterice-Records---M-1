@@ -51,6 +51,7 @@ function NextButtonClick(CurPageID: Integer): Boolean;
 var
   InstallPath: String;
   DriveLetter: String;
+  DriveCode: Integer;
 begin
   Result := True;
   if CurPageID = wpSelectDir then
@@ -64,7 +65,8 @@ begin
     end;
 
     DriveLetter := Uppercase(Copy(InstallPath, 1, 1));
-    if (Copy(InstallPath, 2, 1) <> ':') or (DriveLetter < 'D') or (DriveLetter > 'Z') then
+    DriveCode := Ord(DriveLetter[1]);
+    if (Copy(InstallPath, 2, 1) <> ':') or (DriveCode < Ord('D')) or (DriveCode > Ord('Z')) then
     begin
       MsgBox('M-1 must be installed on a drive from D: to Z:. Drive C: and network-only paths are not allowed.', mbError, MB_OK);
       Result := False;
@@ -83,11 +85,16 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if (Length(Trim(WizardDirValue)) < 3) or
-     (Uppercase(Copy(Trim(WizardDirValue), 1, 1)) < 'D') or
-     (Uppercase(Copy(Trim(WizardDirValue), 1, 1)) > 'Z') or
-     (Copy(Trim(WizardDirValue), 2, 1) <> ':') then
-    Result := 'Choose an installation folder on a drive other than C:.';
+  if Length(Trim(WizardDirValue)) < 3 then
+    Result := 'Choose an installation folder on a drive other than C:'
+  else if Copy(Trim(WizardDirValue), 2, 1) <> ':' then
+    Result := 'Choose a local drive folder on a drive other than C:'
+  else
+  begin
+    if (Ord(Uppercase(Copy(Trim(WizardDirValue), 1, 1))[1]) < Ord('D')) or
+       (Ord(Uppercase(Copy(Trim(WizardDirValue), 1, 1))[1]) > Ord('Z')) then
+      Result := 'Choose an installation folder on a drive from D: to Z:.';
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
