@@ -43,7 +43,7 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
  if(!rd||rd->sampleRate<8000||rd->sampleRate>96000||rd->lengthInSamples<1){e="Unsupported audio or sample rate (8–96 kHz supported)";return false;}
  int n=int(std::min<juce::int64>(rd->lengthInSamples,static_cast<juce::int64>(rd->sampleRate*300.0)));auto tr=std::make_shared<Track>();tr->audio.setSize(2,n);tr->audio.clear();tr->rate=rd->sampleRate;tr->path=f.getFullPathName();
  bool stereo=rd->numChannels>1;if(!rd->read(&tr->audio,0,n,0,true,stereo)){e="Audio decode failed";return false;}if(!stereo)tr->audio.copyFrom(1,0,tr->audio,0,0,n);
- tr->peaks.resize(640);for(size_t p=0;p<tr->peaks.size();++p){int s=int(p*n/tr->peaks.size()),z=juce::jmax(s+1,int((p+1)*n/tr->peaks.size()));float v=0;for(int c=0;c<2;++c)for(int j=s;j<juce::jmin(z,n);++j)v=juce::jmax(v,std::abs(tr->audio.getSample(c,j)));tr->peaks[p]=v;}
+ tr->peaks.resize(640);for(size_t p=0;p<tr->peaks.size();++p){const auto sampleCount=static_cast<size_t>(n);int s=static_cast<int>(p*sampleCount/tr->peaks.size()),z=juce::jmax(s+1,static_cast<int>((p+1)*sampleCount/tr->peaks.size()));float v=0;for(int c=0;c<2;++c)for(int j=s;j<juce::jmin(z,n);++j)v=juce::jmax(v,std::abs(tr->audio.getSample(c,j)));tr->peaks[p]=v;}
  auto old=i==0?std::atomic_exchange(&a,tr):std::atomic_exchange(&b,tr);if(old){std::lock_guard<std::mutex>l(retiredMutex);retired.push_back(std::move(old));}(i==0?bpmA:bpmB).store(120.0);e.clear();return true;
 }
 void HuntericeRecordsM1AudioProcessor::adjustBpm(int i,double d){auto&v=i==0?bpmA:bpmB;v.store(juce::jlimit(60.0,200.0,v.load()+d));}
