@@ -24,7 +24,7 @@ void HuntericeRecordsM1AudioProcessor::prepareToPlay(double sr,int){rate=juce::j
 bool HuntericeRecordsM1AudioProcessor::isBusesLayoutSupported(const BusesLayout&l)const{auto o=l.getMainOutputChannelSet();return o==juce::AudioChannelSet::mono()||o==juce::AudioChannelSet::stereo();}
 void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>&out,juce::MidiBuffer&){
  juce::ScopedNoDenormals nd;out.clear();auto*ph=getPlayHead();if(!ph)return;auto pos=ph->getPosition();if(!pos||!pos->getIsPlaying()){fallbackTime=0;hostTime.store(0);return;}
- auto timeInSeconds=pos->getTimeInSeconds();double t=timeInSeconds.hasValue()?timeInSeconds.getValue():fallbackTime;fallbackTime=t+out.getNumSamples()/rate;hostTime.store(t);
+ auto timeInSeconds=pos->getTimeInSeconds();double t=timeInSeconds.orFallback(fallbackTime);fallbackTime=t+out.getNumSamples()/rate;hostTime.store(t);
  auto ta=std::atomic_load(&a),tb=std::atomic_load(&b);if(!ta&&!tb)return;
  gainA.setTargetValue(std::pow(parameters.getRawParameterValue("mixA")->load(),2.0f)*.5f);gainB.setTargetValue(std::pow(parameters.getRawParameterValue("mixB")->load(),2.0f)*.5f);
  panA.setTargetValue(parameters.getRawParameterValue("panA")->load());panB.setTargetValue(parameters.getRawParameterValue("panB")->load());
