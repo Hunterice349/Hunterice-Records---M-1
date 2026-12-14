@@ -28,7 +28,7 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>&out
  auto ta=std::atomic_load(&a),tb=std::atomic_load(&b);if(!ta&&!tb)return;
  gainA.setTargetValue(std::pow(parameters.getRawParameterValue("mixA")->load(),2.0f)*.5f);gainB.setTargetValue(std::pow(parameters.getRawParameterValue("mixB")->load(),2.0f)*.5f);
  panA.setTargetValue(parameters.getRawParameterValue("panA")->load());panB.setTargetValue(parameters.getRawParameterValue("panB")->load());
- double sa=(t+seekA.load())*(ta?ta->rate:48000.0),sb=(t+seekB.load())*(tb?tb->rate:48000.0);
+ const double speedA=playbackRate(0),speedB=playbackRate(1); double sa=(t*speedA+seekA.load())*(ta?ta->rate:48000.0),sb=(t*speedB+seekB.load())*(tb?tb->rate:48000.0);
  for(int i=0;i<out.getNumSamples();++i){float ga=gainA.getNextValue(),gb=gainB.getNextValue(),pa=panA.getNextValue(),pb=panB.getNextValue();
  float al=std::cos((pa+1)*juce::MathConstants<float>::pi*.25f)*ga,ar=std::sin((pa+1)*juce::MathConstants<float>::pi*.25f)*ga;
  float bl=std::cos((pb+1)*juce::MathConstants<float>::pi*.25f)*gb,br=std::sin((pb+1)*juce::MathConstants<float>::pi*.25f)*gb;
@@ -47,9 +47,12 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
  auto old=i==0?std::atomic_exchange(&a,tr):std::atomic_exchange(&b,tr);if(old){std::lock_guard<std::mutex>l(retiredMutex);retired.push_back(std::move(old));}(i==0?bpmA:bpmB).store(120.0);e.clear();return true;
 }
 void HuntericeRecordsM1AudioProcessor::adjustBpm(int i,double d){auto&v=i==0?bpmA:bpmB;v.store(juce::jlimit(60.0,200.0,v.load()+d));}
-double HuntericeRecordsM1AudioProcessor::getBpm(int i)const{return(i==0?bpmA:bpmB).load();}
-void HuntericeRecordsM1AudioProcessor::seek(int i,double s){(i==0?seekA:seekB).store(s-hostTime.load());}
-double HuntericeRecordsM1AudioProcessor::position(int i)const{auto t=getTrack(i);if(!t||t->audio.getNumSamples()==0)return 0;double d=t->audio.getNumSamples()/t->rate;return std::fmod(juce::jmax(0.0,hostTime.load()+(i==0?seekA:seekB).load()),d);}
+double HuntericeRecordsM1AudioProcessor::getBpm(int i)const{return i==1&&syncEnabled.load()?bpmA.load():(i==0?bpmA:bpmB).load();}
+void HuntericeRecordsM1AudioProcessor::setSyncEnabled(bool enabled) noexcept{syncEnabled.store(enabled);}
+bool HuntericeRecordsM1AudioProcessor::isSyncEnabled()const noexcept{return syncEnabled.load();}
+double HuntericeRecordsM1AudioProcessor::playbackRate(int i)const noexcept{const double bpm=(i==1&&syncEnabled.load())?bpmA.load():(i==0?bpmA:bpmB).load();return juce::jlimit(0.5,2.0,bpm/120.0);}
+void HuntericeRecordsM1AudioProcessor::seek(int i,double s){const double speed=playbackRate(i);(i==0?seekA:seekB).store(s-hostTime.load()*speed);}
+double HuntericeRecordsM1AudioProcessor::position(int i)const{auto t=getTrack(i);if(!t||t->audio.getNumSamples()==0)return 0;double d=t->audio.getNumSamples()/t->rate;return std::fmod(juce::jmax(0.0,hostTime.load()*playbackRate(i)+(i==0?seekA:seekB).load()),d);}
 void HuntericeRecordsM1AudioProcessor::collectRetired(){std::lock_guard<std::mutex>l(retiredMutex);retired.erase(std::remove_if(retired.begin(),retired.end(),[](auto&p){return p.use_count()==1;}),retired.end());}
 void HuntericeRecordsM1AudioProcessor::getStateInformation(juce::MemoryBlock&d){auto s=parameters.copyState();auto x=getTrack(0),y=getTrack(1);s.setProperty("aPath",x?x->path:juce::String(),nullptr);s.setProperty("bPath",y?y->path:juce::String(),nullptr);s.setProperty("aBpm",bpmA.load(),nullptr);s.setProperty("bBpm",bpmB.load(),nullptr);if(auto xml=s.createXml())copyXmlToBinary(*xml,d);}
 void HuntericeRecordsM1AudioProcessor::restorePath(int i,juce::String p){if(p.isNotEmpty())loadTrackAsync(i,juce::File(p));}
