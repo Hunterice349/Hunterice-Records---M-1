@@ -1,0 +1,35 @@
+#pragma once
+#include <JuceHeader.h>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <vector>
+class HuntericeRecordsM1AudioProcessor final : public juce::AudioProcessor {
+public:
+ struct Track { juce::AudioBuffer<float> audio; double rate=48000.0; juce::String path; std::vector<float> peaks; };
+ HuntericeRecordsM1AudioProcessor(); ~HuntericeRecordsM1AudioProcessor() override;
+ void prepareToPlay(double,int) override; void releaseResources() override {}
+ bool isBusesLayoutSupported(const BusesLayout&) const override;
+ void processBlock(juce::AudioBuffer<float>&,juce::MidiBuffer&) override;
+ juce::AudioProcessorEditor* createEditor() override; bool hasEditor() const override{return true;}
+ const juce::String getName() const override{return JucePlugin_Name;}
+ bool acceptsMidi() const override{return false;} bool producesMidi() const override{return false;} bool isMidiEffect() const override{return false;}
+ double getTailLengthSeconds() const override{return 0.0;}
+ int getNumPrograms() override{return 1;} int getCurrentProgram() override{return 0;} void setCurrentProgram(int) override{}
+ const juce::String getProgramName(int) override{return {};} void changeProgramName(int,const juce::String&) override{}
+ void getStateInformation(juce::MemoryBlock&) override; void setStateInformation(const void*,int) override;
+ juce::AudioProcessorValueTreeState parameters;
+ void loadTrackAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
+ bool loadTrack(int,const juce::File&,juce::String&);
+ std::shared_ptr<const Track> getTrack(int) const;
+ void adjustBpm(int,double); double getBpm(int) const; void seek(int,double); double position(int) const; void collectRetired();
+ static juce::AudioProcessorValueTreeState::ParameterLayout makeParameters();
+private:
+ void restorePath(int,juce::String);
+ std::shared_ptr<Track> a,b; std::vector<std::shared_ptr<Track>> retired; std::mutex retiredMutex;
+ juce::ThreadPool imports{1};
+ std::atomic<double> bpmA{120.0},bpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0};
+ double rate=48000.0, fallbackTime=0.0;
+ juce::SmoothedValue<float> gainA,gainB,panA,panB;
+ JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HuntericeRecordsM1AudioProcessor)
+};

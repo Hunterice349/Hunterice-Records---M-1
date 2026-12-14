@@ -1,0 +1,10 @@
+/build/
+/cmake-build-*/
+/Assets/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+*.vst3/
+*.component/
+*.aaxplugin/
