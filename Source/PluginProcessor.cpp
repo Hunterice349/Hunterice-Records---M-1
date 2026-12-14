@@ -63,8 +63,10 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>&out
  for(int i=0;i<out.getNumSamples();++i){float ga=gainA.getNextValue(),gb=gainB.getNextValue(),pa=panA.getNextValue(),pb=panB.getNextValue();
  float al=std::cos((pa+1)*juce::MathConstants<float>::pi*.25f)*ga,ar=std::sin((pa+1)*juce::MathConstants<float>::pi*.25f)*ga;
  float bl=std::cos((pb+1)*juce::MathConstants<float>::pi*.25f)*gb,br=std::sin((pb+1)*juce::MathConstants<float>::pi*.25f)*gb;
- float l=(ta?readSample(ta->audio,0,sa+i*(ta->rate/rate)):0)*al+(tb?readSample(tb->audio,0,sb+i*(tb->rate/rate)):0)*bl;
- float r=(ta?readSample(ta->audio,ta->audio.getNumChannels()>1?1:0,sa+i*(ta->rate/rate)):0)*ar+(tb?readSample(tb->audio,tb->audio.getNumChannels()>1?1:0,sb+i*(tb->rate/rate)):0)*br;
+ const double offsetA=static_cast<double>(i)*(ta?ta->rate/rate*speedA:0.0);
+ const double offsetB=static_cast<double>(i)*(tb?tb->rate/rate*speedB:0.0);
+ float l=(ta?readSample(ta->audio,0,sa+offsetA):0)*al+(tb?readSample(tb->audio,0,sb+offsetB):0)*bl;
+ float r=(ta?readSample(ta->audio,ta->audio.getNumChannels()>1?1:0,sa+offsetA):0)*ar+(tb?readSample(tb->audio,tb->audio.getNumChannels()>1?1:0,sb+offsetB):0)*br;
  if(out.getNumChannels()==1)out.setSample(0,i,(l+r)*.5f);else{out.setSample(0,i,l);out.setSample(1,i,r);}}
 }
 std::shared_ptr<const HuntericeRecordsM1AudioProcessor::Track> HuntericeRecordsM1AudioProcessor::getTrack(int i)const{return i==0?std::atomic_load(&a):std::atomic_load(&b);}
