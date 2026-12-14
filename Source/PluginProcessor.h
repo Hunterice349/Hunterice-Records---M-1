@@ -8,7 +8,7 @@
 class HuntericeRecordsM1AudioProcessor final : public juce::AudioProcessor {
 public:
  using juce::AudioProcessor::processBlock;
- struct Track { juce::AudioBuffer<float> audio; double rate=48000.0; juce::String path; std::vector<float> peaks; };
+ struct Track { juce::AudioBuffer<float> audio; double rate=48000.0; double sourceBpm=120.0; juce::String path; std::vector<float> peaks; };
  HuntericeRecordsM1AudioProcessor(); ~HuntericeRecordsM1AudioProcessor() override;
  void prepareToPlay(double,int) override; void releaseResources() override {}
  bool isBusesLayoutSupported(const BusesLayout&) const override;
