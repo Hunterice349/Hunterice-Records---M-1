@@ -52,9 +52,9 @@ jobs:
           $plugin = Get-ChildItem package -Directory -Filter '*.vst3' | Select-Object -First 1
           if (-not $plugin) { throw 'VST3 bundle was not found in package directory.' }
           $env:PLUGIN_SOURCE = $plugin.FullName
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\\ISCC.exe'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path $iscc)) { throw 'Inno Setup compiler was not found.' }
-          & $iscc installer\\M1.iss
+          & $iscc installer\M1.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
