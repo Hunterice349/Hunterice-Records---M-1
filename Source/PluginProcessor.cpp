@@ -59,7 +59,7 @@ void HuntericeRecordsM1AudioProcessor::prepareToPlay(double sr,int){
  for(auto*s:{&gainA,&gainB,&panA,&panB})s->reset(rate,0.025);
  gainA.setCurrentAndTargetValue(.5f);gainB.setCurrentAndTargetValue(.5f);
  panA.setCurrentAndTargetValue(0);panB.setCurrentAndTargetValue(0);
- dStateA=DState{};dStateB=DState{};
+ dStateA=DState{};dStateB=DState{};masterLimiterEnvelope=0.0f;
 }
 
 bool HuntericeRecordsM1AudioProcessor::isBusesLayoutSupported(const BusesLayout&l)const{
@@ -159,7 +159,14 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>&out
   const float ar=std::sin((pa+1)*juce::MathConstants<float>::pi*.25f)*ga;
   const float bl=std::cos((pb+1)*juce::MathConstants<float>::pi*.25f)*gb;
   const float br=std::sin((pb+1)*juce::MathConstants<float>::pi*.25f)*gb;
-  const float l=aL*al+bL*bl,r=aR*ar+bR*br;
+  float l=aL*al+bL*bl,r=aR*ar+bR*br;
+  // Linked stereo safety limiter protects the host output from summed-deck clipping.
+  const float peak=juce::jmax(std::abs(l),std::abs(r));
+  const float limiterCoeff=float(std::exp(-1.0/(rate*(peak>masterLimiterEnvelope?0.0015:0.120))));
+  masterLimiterEnvelope=limiterCoeff*masterLimiterEnvelope+(1.0f-limiterCoeff)*peak;
+  const float limiterLevel=juce::jmax(peak,masterLimiterEnvelope);
+  const float masterGain=limiterLevel>0.98f?0.98f/limiterLevel:1.0f;
+  l*=masterGain;r*=masterGain;
   if(out.getNumChannels()==1)out.setSample(0,i,(l+r)*.5f);
   else{out.setSample(0,i,l);out.setSample(1,i,r);}
  }
