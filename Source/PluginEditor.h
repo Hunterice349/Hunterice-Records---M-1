@@ -103,6 +103,8 @@ private:
  void showDUMenu();
  void chooseDUFolder(bool chooseModelFolder);
  void runDU(int deck);
+ void showStemPanel(int deck);
+ void hideStemPanel();
 
  HuntericeRecordsM1AudioProcessor&proc;
  juce::Image chassis,duArt;
@@ -116,7 +118,15 @@ private:
  AnimatedTextButton dButtonA{"D"},dButtonB{"D"},downA{"◀"},upA{"▶"},downB{"◀"},upB{"▶"},mkA{"MK"},mkB{"MK"};
  AnimatedImageButton du;
  juce::Label bpmA,bpmB,status;
- RackPanel dPanel;
+ RackPanel dPanel,stemPanel;
+ juce::Label stemTitle;
+ AnimatedTextButton stemClose{"×"};
+ std::array<juce::Slider,4> stemSliders;
+ std::array<juce::Label,4> stemLabels;
+ std::array<juce::ToggleButton,4> stemMuteButtons;
+ std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>,4> stemAttachments;
+ std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>,4> stemMuteAttachments;
+ int stemDeck=0;
  juce::Label dTitle;
  juce::ToggleButton dEnableToggle{"PROCESSING ON"},dAutoToggle{"AUTO MODE"};
  AnimatedTextButton dClose{"×"};
