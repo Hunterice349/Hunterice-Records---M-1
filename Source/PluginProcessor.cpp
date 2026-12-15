@@ -75,6 +75,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout HuntericeRecordsM1AudioProce
 
 void HuntericeRecordsM1AudioProcessor::prepareToPlay(double sr,int){
  rate=juce::jmax(8000.0,sr);fallbackTime=0;
+ deckBufferA.setSize(2,8192); deckBufferB.setSize(2,8192);
+ shifterA.prepare(rate,8192); shifterB.prepare(rate,8192);
  for(auto*s:{&gainA,&gainB,&panA,&panB})s->reset(rate,0.025);
  gainA.setCurrentAndTargetValue(.5f);gainB.setCurrentAndTargetValue(.5f);
  panA.setCurrentAndTargetValue(0);panB.setCurrentAndTargetValue(0);
@@ -150,6 +152,9 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>&out
  const auto timeInSeconds=pos->getTimeInSeconds();
  const double t=timeInSeconds.orFallback(fallbackTime);fallbackTime=t+out.getNumSamples()/rate;hostTime.store(t);
  auto ta=std::atomic_load(&a),tb=std::atomic_load(&b);if(!ta&&!tb)return;
+ shifterA.setSemitones(pitchShiftA.load()); shifterB.setSemitones(pitchShiftB.load());
+ const int block=juce::jmin(out.getNumSamples(),deckBufferA.getNumSamples());
+ deckBufferA.clear(0,block);deckBufferA.clear(1,block);deckBufferB.clear(0,block);deckBufferB.clear(1,block);
  gainA.setTargetValue(std::pow(parameters.getRawParameterValue("mixA")->load(),2.0f)*.5f);
  gainB.setTargetValue(std::pow(parameters.getRawParameterValue("mixB")->load(),2.0f)*.5f);
  panA.setTargetValue(parameters.getRawParameterValue("panA")->load());
@@ -166,12 +171,18 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>&out
  const float loB=get("dLowB",0),miB=get("dMidB",0),hiB=get("dHighB",0);
  const float liB=get("dLimitB",-1),trB=get("dTransientB",0);
  double sa=(t+seekA.load())*(ta?ta->rate:48000.0),sb=(t+seekB.load())*(tb?tb->rate:48000.0);
+ for(int i=0;i<block;++i){
+  deckBufferA.setSample(0,i,ta?readSample(ta->audio,0,sa+i*(ta->rate/rate)):0.0f);
+  deckBufferA.setSample(1,i,ta?readSample(ta->audio,ta->audio.getNumChannels()>1?1:0,sa+i*(ta->rate/rate)):0.0f);
+  deckBufferB.setSample(0,i,tb?readSample(tb->audio,0,sb+i*(tb->rate/rate)):0.0f);
+  deckBufferB.setSample(1,i,tb?readSample(tb->audio,tb->audio.getNumChannels()>1?1:0,sb+i*(tb->rate/rate)):0.0f);
+ }
+ shifterA.process(deckBufferA); shifterB.process(deckBufferB);
  for(int i=0;i<out.getNumSamples();++i){
   float ga=gainA.getNextValue(),gb=gainB.getNextValue(),pa=panA.getNextValue(),pb=panB.getNextValue();
-  float aL=ta?readSample(ta->audio,0,sa+i*(ta->rate/rate)):0.0f;
-  float aR=ta?readSample(ta->audio,ta->audio.getNumChannels()>1?1:0,sa+i*(ta->rate/rate)):0.0f;
-  float bL=tb?readSample(tb->audio,0,sb+i*(tb->rate/rate)):0.0f;
-  float bR=tb?readSample(tb->audio,tb->audio.getNumChannels()>1?1:0,sb+i*(tb->rate/rate)):0.0f;
+  const int sample=juce::jmin(i,block-1);
+  float aL=deckBufferA.getSample(0,sample),aR=deckBufferA.getSample(1,sample);
+  float bL=deckBufferB.getSample(0,sample),bR=deckBufferB.getSample(1,sample);
   if(dEnableA)processD(dStateA,aL,aR,rate,thA,raA,loA,miA,hiA,liA,trA,dAutoA);
   if(dEnableB)processD(dStateB,bL,bR,rate,thB,raB,loB,miB,hiB,liB,trB,dAutoB);
   const float al=std::cos((pa+1)*juce::MathConstants<float>::pi*.25f)*ga;
