@@ -57,7 +57,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HuntericeRecordsM1AudioProce
  p.add(std::make_unique<P>("panA","Track A Pan",-1.0f,1.0f,0.0f));
  p.add(std::make_unique<P>("mixB","Track B Mix",0.0f,1.0f,0.85f));
  p.add(std::make_unique<P>("panB","Track B Pan",-1.0f,1.0f,0.0f));
- p.add(std::make_unique<P>("color","Display Color",0.0f,1.0f,0.58f));
+ p.add(std::make_unique<P>("color","Color Tone",0.0f,1.0f,0.0f));
  p.add(std::make_unique<P>("scratch","Scratch",0.0f,1.0f,0.0f));
  for(const auto& deck : {juce::String("A"),juce::String("B")}){
   p.add(std::make_unique<juce::AudioParameterBool>("dEnable"+deck,"D Rack "+deck,false));
@@ -78,8 +78,9 @@ void HuntericeRecordsM1AudioProcessor::prepareToPlay(double sr,int maximumBlockS
  const int safeBlock=juce::jmax(1,maximumBlockSize);
  deckBufferA.setSize(2,safeBlock); deckBufferB.setSize(2,safeBlock);
  shifterA.prepare(rate,safeBlock); shifterB.prepare(rate,safeBlock);
- for(auto*s:{&gainA,&gainB,&panA,&panB})s->reset(rate,0.025);
+ for(auto*s:{&gainA,&gainB,&panA,&panB,&colorA,&colorB})s->reset(rate,0.025);
  gainA.setCurrentAndTargetValue(.5f);gainB.setCurrentAndTargetValue(.5f);
+ colorA.setCurrentAndTargetValue(0.0f);colorB.setCurrentAndTargetValue(0.0f);
  panA.setCurrentAndTargetValue(0);panB.setCurrentAndTargetValue(0);
  dStateA=DState{};dStateB=DState{};masterLimiterEnvelope=0.0f;
 }
@@ -173,6 +174,8 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     gainB.setTargetValue(std::pow(parameters.getRawParameterValue("mixB")->load(), 2.0f) * 0.5f);
     panA.setTargetValue(parameters.getRawParameterValue("panA")->load());
     panB.setTargetValue(parameters.getRawParameterValue("panB")->load());
+    const float colorControl=parameters.getRawParameterValue("color")->load();
+    colorA.setTargetValue(colorControl); colorB.setTargetValue(colorControl);
 
     const bool dEnableA = parameters.getRawParameterValue("dEnableA")->load() > 0.5f;
     const bool dEnableB = parameters.getRawParameterValue("dEnableB")->load() > 0.5f;
@@ -190,10 +193,14 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     const float liB=get("dLimitB",-1.0f), trB=get("dTransientB",0.0f);
 
     const double speedA=getPlaybackRatio(0), speedB=getPlaybackRatio(1);
-    shifterA.setSemitones(juce::jlimit(-24.0f,24.0f,pitchShiftA.load()-static_cast<float>(12.0*std::log2(speedA))));
-    shifterB.setSemitones(juce::jlimit(-24.0f,24.0f,pitchShiftB.load()-static_cast<float>(12.0*std::log2(speedB))));
-    const double sourceStartA=(transportTime*speedA+seekA.load())*(trackA?trackA->rate:48000.0);
-    const double sourceStartB=(transportTime*speedB+seekB.load())*(trackB?trackB->rate:48000.0);
+    const bool scratchingA=scratchActiveA.load(std::memory_order_relaxed);
+    const bool scratchingB=scratchActiveB.load(std::memory_order_relaxed);
+    const double playbackA=scratchingA?scratchVelocityA.load(std::memory_order_relaxed):speedA;
+    const double playbackB=scratchingB?scratchVelocityB.load(std::memory_order_relaxed):speedB;
+    shifterA.setSemitones(scratchingA?0.0f:juce::jlimit(-24.0f,24.0f,pitchShiftA.load()-static_cast<float>(12.0*std::log2(speedA))));
+    shifterB.setSemitones(scratchingB?0.0f:juce::jlimit(-24.0f,24.0f,pitchShiftB.load()-static_cast<float>(12.0*std::log2(speedB))));
+    const double sourceStartA=scratchingA?scratchPositionA.load(std::memory_order_relaxed)*(trackA?trackA->rate:48000.0):(transportTime*speedA+seekA.load())*(trackA?trackA->rate:48000.0);
+    const double sourceStartB=scratchingB?scratchPositionB.load(std::memory_order_relaxed)*(trackB?trackB->rate:48000.0):(transportTime*speedB+seekB.load())*(trackB?trackB->rate:48000.0);
     const int totalSamples=out.getNumSamples();
     const int chunkCapacity=deckBufferA.getNumSamples();
     // Host blocks can exceed the prepareToPlay hint. Process bounded chunks:
@@ -203,8 +210,8 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
         deckBufferA.clear(0,chunk); deckBufferA.clear(1,chunk);
         deckBufferB.clear(0,chunk); deckBufferB.clear(1,chunk);
         for (int i=0;i<chunk;++i) {
-            const double sampleA=sourceStartA+static_cast<double>(offset+i)*speedA*(trackA?trackA->rate/rate:1.0);
-            const double sampleB=sourceStartB+static_cast<double>(offset+i)*speedB*(trackB?trackB->rate/rate:1.0);
+            const double sampleA=sourceStartA+static_cast<double>(offset+i)*playbackA*(trackA?trackA->rate/rate:1.0);
+            const double sampleB=sourceStartB+static_cast<double>(offset+i)*playbackB*(trackB?trackB->rate/rate:1.0);
             deckBufferA.setSample(0,i,trackA?readSample(trackA->audio,0,sampleA):0.0f);
             deckBufferA.setSample(1,i,trackA?readSample(trackA->audio,trackA->audio.getNumChannels()>1?1:0,sampleA):0.0f);
             deckBufferB.setSample(0,i,trackB?readSample(trackB->audio,0,sampleB):0.0f);
@@ -219,6 +226,11 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
             float bL=deckBufferB.getSample(0,i), bR=deckBufferB.getSample(1,i);
             if(dEnableA) processD(dStateA,aL,aR,rate,thA,raA,loA,miA,hiA,liA,trA,dAutoA);
             if(dEnableB) processD(dStateB,bL,bR,rate,thB,raB,loB,miB,hiB,liB,trB,dAutoB);
+            const float ca=colorA.getNextValue(), cb=colorB.getNextValue();
+            const float driveA=1.0f+ca*2.8f, driveB=1.0f+cb*2.8f;
+            const float normA=1.0f/std::tanh(driveA), normB=1.0f/std::tanh(driveB);
+            if(ca>0.0001f){aL+=(std::tanh(aL*driveA)*normA-aL)*ca;aR+=(std::tanh(aR*driveA)*normA-aR)*ca;}
+            if(cb>0.0001f){bL+=(std::tanh(bL*driveB)*normB-bL)*cb;bR+=(std::tanh(bR*driveB)*normB-bR)*cb;}
             const float al=std::cos((pa+1.0f)*juce::MathConstants<float>::pi*0.25f)*ga;
             const float ar=std::sin((pa+1.0f)*juce::MathConstants<float>::pi*0.25f)*ga;
             const float bl=std::cos((pb+1.0f)*juce::MathConstants<float>::pi*0.25f)*gb;
@@ -234,6 +246,18 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
             if(out.getNumChannels()==1) out.setSample(0,outputSample,(left+right)*0.5f);
             else { out.setSample(0,outputSample,left); out.setSample(1,outputSample,right); }
         }
+    }
+    if(scratchingA && trackA){
+        const double duration=static_cast<double>(trackA->audio.getNumSamples())/trackA->rate;
+        double next=scratchPositionA.load(std::memory_order_relaxed)+static_cast<double>(totalSamples)/rate*playbackA;
+        if(duration>0.0){next=std::fmod(next,duration);if(next<0.0)next+=duration;}
+        scratchPositionA.store(next,std::memory_order_relaxed);
+    }
+    if(scratchingB && trackB){
+        const double duration=static_cast<double>(trackB->audio.getNumSamples())/trackB->rate;
+        double next=scratchPositionB.load(std::memory_order_relaxed)+static_cast<double>(totalSamples)/rate*playbackB;
+        if(duration>0.0){next=std::fmod(next,duration);if(next<0.0)next+=duration;}
+        scratchPositionB.store(next,std::memory_order_relaxed);
     }
 }
 
@@ -307,7 +331,37 @@ void HuntericeRecordsM1AudioProcessor::seek(int i,double s){
 double HuntericeRecordsM1AudioProcessor::position(int i)const{
  auto t=getTrack(i);if(!t||t->audio.getNumSamples()==0)return 0;
  const double d=t->audio.getNumSamples()/t->rate;
+ if((i==0?scratchActiveA:scratchActiveB).load(std::memory_order_relaxed))
+  return juce::jlimit(0.0,d,(i==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed));
  return std::fmod(juce::jmax(0.0,hostTime.load()*getPlaybackRatio(i)+(i==0?seekA:seekB).load()),d);
+}
+void HuntericeRecordsM1AudioProcessor::beginScratch(int i,double seconds){
+ if(i<0||i>1)return;
+ auto t=getTrack(i);if(!t||t->rate<=0.0)return;
+ const double duration=static_cast<double>(t->audio.getNumSamples())/t->rate;
+ const double pos=juce::jlimit(0.0,juce::jmax(0.0,duration-1.0/t->rate),seconds);
+ (i==0?scratchPositionA:scratchPositionB).store(pos,std::memory_order_relaxed);
+ (i==0?scratchVelocityA:scratchVelocityB).store(0.0,std::memory_order_relaxed);
+ (i==0?scratchActiveA:scratchActiveB).store(true,std::memory_order_release);
+}
+void HuntericeRecordsM1AudioProcessor::updateScratch(int i,double seconds,double velocity){
+ if(i<0||i>1)return;
+ auto t=getTrack(i);if(!t||t->rate<=0.0)return;
+ const double duration=static_cast<double>(t->audio.getNumSamples())/t->rate;
+ const double pos=juce::jlimit(0.0,juce::jmax(0.0,duration-1.0/t->rate),seconds);
+ const float amount=parameters.getRawParameterValue("scratch")->load();
+ const double sensitivity=0.25+2.75*static_cast<double>(amount);
+ (i==0?scratchPositionA:scratchPositionB).store(pos,std::memory_order_relaxed);
+ (i==0?scratchVelocityA:scratchVelocityB).store(juce::jlimit(-6.0,6.0,velocity*sensitivity),std::memory_order_relaxed);
+}
+void HuntericeRecordsM1AudioProcessor::endScratch(int i){
+ if(i<0||i>1)return;
+ auto& active=i==0?scratchActiveA:scratchActiveB;
+ if(!active.load(std::memory_order_acquire))return;
+ const double pos=(i==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed);
+ (i==0?seekA:seekB).store(pos-hostTime.load(std::memory_order_relaxed)*getPlaybackRatio(i),std::memory_order_relaxed);
+ (i==0?scratchVelocityA:scratchVelocityB).store(0.0,std::memory_order_relaxed);
+ active.store(false,std::memory_order_release);
 }
 void HuntericeRecordsM1AudioProcessor::setEditorSize(int width,int height) noexcept {
  editorWidth.store(juce::jlimit(688,2064,width),std::memory_order_relaxed);
