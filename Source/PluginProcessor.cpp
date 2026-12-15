@@ -140,12 +140,12 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>&out
  const bool dAutoA=parameters.getRawParameterValue("dAutoA")->load()>.5f;
  const bool dAutoB=parameters.getRawParameterValue("dAutoB")->load()>.5f;
  const auto get=[this](const juce::String&id,float fallback){auto*v=parameters.getRawParameterValue(id);return v?v->load():fallback;};
- const float thA=dAutoA?-18.0f:get("dThresholdA",-18),raA=dAutoA?2.2f:get("dRatioA",2.2f);
- const float loA=dAutoA?0.0f:get("dLowA",0),miA=dAutoA?0.0f:get("dMidA",0),hiA=dAutoA?0.0f:get("dHighA",0);
- const float liA=dAutoA?-1.0f:get("dLimitA",-1),trA=dAutoA?0.0f:get("dTransientA",0);
- const float thB=dAutoB?-18.0f:get("dThresholdB",-18),raB=dAutoB?2.2f:get("dRatioB",2.2f);
- const float loB=dAutoB?0.0f:get("dLowB",0),miB=dAutoB?0.0f:get("dMidB",0),hiB=dAutoB?0.0f:get("dHighB",0);
- const float liB=dAutoB?-1.0f:get("dLimitB",-1),trB=dAutoB?0.0f:get("dTransientB",0);
+ const float thA=get("dThresholdA",-18),raA=get("dRatioA",2.2f);
+ const float loA=get("dLowA",0),miA=get("dMidA",0),hiA=get("dHighA",0);
+ const float liA=get("dLimitA",-1),trA=get("dTransientA",0);
+ const float thB=get("dThresholdB",-18),raB=get("dRatioB",2.2f);
+ const float loB=get("dLowB",0),miB=get("dMidB",0),hiB=get("dHighB",0);
+ const float liB=get("dLimitB",-1),trB=get("dTransientB",0);
  double sa=(t+seekA.load())*(ta?ta->rate:48000.0),sb=(t+seekB.load())*(tb?tb->rate:48000.0);
  for(int i=0;i<out.getNumSamples();++i){
   float ga=gainA.getNextValue(),gb=gainB.getNextValue(),pa=panA.getNextValue(),pb=panB.getNextValue();
