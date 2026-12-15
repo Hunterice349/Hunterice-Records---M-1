@@ -32,7 +32,7 @@ private:
   float low180[2]{}, low4k[2]{}, compEnvelope[2]{}, limiterEnvelope[2]{}, transientEnvelope[2]{};
   float thresholdDb=-18.0f, ratio=2.2f, lowDb=0.0f, midDb=0.0f, highDb=0.0f, ceilingDb=-1.0f, transient=0.0f, autoEnvelope=0.0f;
  };
- static void processD(DState&,float&,float&,double,float,float,float,float,float,float,float) noexcept;
+ static void processD(DState&,float&,float&,double,float,float,float,float,float,float,float,bool) noexcept;
  void restorePath(int,juce::String);
  std::shared_ptr<Track> a,b; std::vector<std::shared_ptr<Track>> retired; std::mutex retiredMutex;
  juce::ThreadPool imports{1};
