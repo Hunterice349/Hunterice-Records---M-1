@@ -32,12 +32,11 @@ class SeparationCancelled(SeparationError):
 
 
 def terminate_process_tree(process: subprocess.Popen) -> None:
-    """Stop Demucs and any descendants without leaving background workers."""
-    if process.poll() is not None:
-        return
+    """Stop Demucs and descendants, even if the group leader exited first."""
+    leader_running = process.poll() is None
     if os.name == "nt":
-        # taskkill /T includes descendants; Popen.kill is a fallback if taskkill
-        # is unavailable in a restricted Windows environment.
+        # taskkill /T includes descendants. Try it even if the leader exited:
+        # worker children can outlive their parent process.
         try:
             subprocess.run(
                 ["taskkill", "/PID", str(process.pid), "/T", "/F"],
@@ -45,20 +44,24 @@ def terminate_process_tree(process: subprocess.Popen) -> None:
                 check=False, timeout=10,
             )
         except (OSError, subprocess.SubprocessError):
-            try:
-                process.kill()
-            except OSError:
-                pass
+            if leader_running:
+                try:
+                    process.kill()
+                except OSError:
+                    pass
     else:
+        # start_new_session creates a process group whose id is the leader PID.
+        # Signal the group regardless of leader state so orphaned workers die too.
         try:
             os.killpg(process.pid, signal.SIGTERM)
         except ProcessLookupError:
             return
         except OSError:
-            try:
-                process.terminate()
-            except OSError:
-                pass
+            if leader_running:
+                try:
+                    process.terminate()
+                except OSError:
+                    pass
         # Give cooperative children a brief grace period, then kill any
         # remaining members of the process group even if its leader exited.
         deadline = time.monotonic() + 2.0
