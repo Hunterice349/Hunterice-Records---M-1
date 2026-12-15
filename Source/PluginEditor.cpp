@@ -40,11 +40,11 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   screen->setEditable(true,false,false);
   screen->setTooltip("Detected tempo is analysed on import. Click to set target BPM (30–300); each deck is independent. Arrows adjust by 0.1 BPM.");
   screen->onEditorHide=[this,deck,screen]{
-   auto t=screen->getText().trim().replace(",","\.");
+   auto t=screen->getText().trim().replace(",",".");
    const auto textValue=t.toStdString();
    char* end=nullptr;
    const double value=std::strtod(textValue.c_str(),&end);
-   if(end!=textValue.c_str() && end!=nullptr && *end=='\\0' &&
+   if(end!=textValue.c_str() && end!=nullptr && *end=='\0' &&
       std::isfinite(value) && value>=30.0 && value<=300.0)
     proc.setBpm(deck,value);
    screen->setText(juce::String(proc.getBpm(deck),1),juce::dontSendNotification);
