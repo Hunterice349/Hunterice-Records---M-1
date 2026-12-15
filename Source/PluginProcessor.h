@@ -65,6 +65,9 @@ private:
  m1::PitchShifter shifterA,shifterB;
  juce::AudioBuffer<float> deckBufferA,deckBufferB;
  double rate=48000.0, fallbackTime=0.0;
+ // Audio-thread-only transport continuity tracking for safe seek/loop handling.
+ double expectedNextTransportTime=0.0;
+ bool wasPlaying=false, hasPreviousTransport=false;
  juce::SmoothedValue<float> gainA,gainB,panA,panB,colorA,colorB;
  DState dStateA,dStateB;
  float masterLimiterEnvelope=0.0f;
