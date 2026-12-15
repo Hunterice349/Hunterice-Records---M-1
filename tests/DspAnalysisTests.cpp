@@ -1,7 +1,9 @@
 #include "BpmEngine.h"
 #include "MatchKey.h"
+#include "ScratchPlayback.h"
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -132,6 +134,26 @@ void testMatchKey() {
 }
 }
 
+
+void testScratchReversePlayback() {
+    juce::AudioBuffer<float> ramp(1, 4);
+    for (int i = 0; i < 4; ++i)
+        ramp.setSample(0, i, static_cast<float>(i));
+
+    check(std::abs(m1::scratch::readWrappedSample(ramp, 0, 2.0) - 2.0f) < 1.0e-6f,
+          "Scratch forward sample read");
+    check(std::abs(m1::scratch::readWrappedSample(ramp, 0, -1.0) - 3.0f) < 1.0e-6f,
+          "Scratch reverse playback reads the preceding sample");
+    check(std::abs(m1::scratch::readWrappedSample(ramp, 0, -0.5) - 1.5f) < 1.0e-6f,
+          "Scratch reverse interpolation crosses the start boundary smoothly");
+    check(std::abs(m1::scratch::readWrappedSample(ramp, 0, 3.5) - 1.5f) < 1.0e-6f,
+          "Scratch forward interpolation crosses the end boundary smoothly");
+    check(std::abs(m1::scratch::readWrappedSample(ramp, 0, -5.0) - 3.0f) < 1.0e-6f,
+          "Scratch reverse position wraps over multiple samples");
+    check(m1::scratch::readWrappedSample(ramp, 0, std::numeric_limits<double>::quiet_NaN()) == 0.0f,
+          "Scratch rejects non-finite sample positions");
+}
+
 void testBpmBoundaries() {
     const std::vector<double> boundaryTempos{62.0, 65.0, 100.0, 175.0};
     for (double expected : boundaryTempos) {
@@ -148,6 +170,7 @@ int main() {
     testBpm();
     testMatchKey();
     testBpmBoundaries();
+    testScratchReversePlayback();
     if (failures != 0) {
         std::cerr << failures << " DSP test(s) failed.\n";
         return 1;
