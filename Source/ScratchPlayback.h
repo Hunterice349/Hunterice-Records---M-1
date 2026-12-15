@@ -1,0 +1,38 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include <cmath>
+
+namespace m1::scratch
+{
+inline double wrapSamplePosition(double position, int sampleCount) noexcept
+{
+    if (sampleCount <= 0 || !std::isfinite(position))
+        return 0.0;
+
+    const double length = static_cast<double>(sampleCount);
+    double wrapped = std::fmod(position, length);
+    if (wrapped < 0.0)
+        wrapped += length;
+    return wrapped;
+}
+
+inline float readWrappedSample(const juce::AudioBuffer<float>& audio,
+                               int channel,
+                               double position) noexcept
+{
+    const int sampleCount = audio.getNumSamples();
+    const int channelCount = audio.getNumChannels();
+    if (sampleCount <= 0 || channelCount <= 0 || !std::isfinite(position))
+        return 0.0f;
+
+    const double wrapped = wrapSamplePosition(position, sampleCount);
+    const int first = static_cast<int>(wrapped);
+    const int second = (first + 1) % sampleCount;
+    const int safeChannel = juce::jlimit(0, channelCount - 1, channel);
+    const float fraction = static_cast<float>(wrapped - first);
+    const float* samples = audio.getReadPointer(safeChannel);
+    const float value = samples[first] + (samples[second] - samples[first]) * fraction;
+    return std::isfinite(value) ? value : 0.0f;
+}
+} // namespace m1::scratch
