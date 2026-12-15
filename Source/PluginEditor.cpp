@@ -117,37 +117,26 @@ void HuntericeRecordsM1AudioProcessorEditor::M1ButtonLookAndFeel::drawButtonBack
 void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
  if(!image.isValid()||getWidth()<=0||getHeight()<=0)return;
 
- // The supplied artwork is a perspective-rendered 3D knob. Keep its body
- // completely stationary: rotating the bitmap rotates its perspective,
- // shadows and highlights, which makes the control look skewed and off-centre.
- const auto bounds=juce::Rectangle<float>(0.0f,0.0f,
-     static_cast<float>(getWidth()),static_cast<float>(getHeight()));
- const float imageAspect=static_cast<float>(image.getWidth())
-     /static_cast<float>(image.getHeight());
- const float imageWidth=juce::jmin(bounds.getWidth(),bounds.getHeight()*imageAspect);
- const float imageHeight=imageWidth/imageAspect;
- const juce::Rectangle<float> imageBounds(
-     bounds.getCentreX()-imageWidth*0.5f,bounds.getCentreY()-imageHeight*0.5f,
-     imageWidth,imageHeight);
- g.drawImageWithin(image,imageBounds.getX(),imageBounds.getY(),
-                   imageBounds.getWidth(),imageBounds.getHeight(),
-                   juce::RectanglePlacement::centred);
-
- // Only the small position marker moves. Its centre is derived from the
- // exact image bounds, so resizing cannot introduce a separate hit-area offset.
- const float v=juce::jlimit(0.0f,1.0f,static_cast<float>(
+ // Rotate the supplied knob artwork itself around its own centre. Unlike the
+ // previous fixed pointer overlay, the complete control now follows the
+ // parameter value, while the chassis and every neighbouring control remain
+ // stationary. Uniform scaling preserves the original artwork proportions.
+ const float iw=static_cast<float>(image.getWidth());
+ const float ih=static_cast<float>(image.getHeight());
+ const float scale=juce::jmin(static_cast<float>(getWidth())/iw,
+                              static_cast<float>(getHeight())/ih);
+ const float cx=static_cast<float>(getWidth())*0.5f;
+ const float cy=static_cast<float>(getHeight())*0.5f;
+ const float value=juce::jlimit(0.0f,1.0f,static_cast<float>(
      (getValue()-getMinimum())/juce::jmax(0.0001,getMaximum()-getMinimum())));
- const float angle=juce::jmap(v,-2.35619449f,2.35619449f);
- const juce::Point<float> centre=imageBounds.getCentre();
- const float radius=juce::jmin(imageBounds.getWidth(),imageBounds.getHeight())*0.285f;
- const juce::Point<float> tip(centre.x+std::sin(angle)*radius,
-                              centre.y-std::cos(angle)*radius);
- g.setColour(juce::Colour(0xd0000000));
- g.drawLine(centre.x+1.0f,centre.y+1.0f,tip.x+1.0f,tip.y+1.0f,4.0f);
- g.setColour(juce::Colour(0xff9beaff));
- g.drawLine(centre.x,centre.y,tip.x,tip.y,2.0f);
- g.setColour(juce::Colour(0xfff5fcff));
- g.fillEllipse(tip.x-2.0f,tip.y-2.0f,4.0f,4.0f);
+ const float angle=juce::jmap(value,-2.35619449f,2.35619449f);
+ const float c=std::cos(angle),s=std::sin(angle);
+ const float a=scale*c,b=-scale*s;
+ const float d=scale*s,e=scale*c;
+ const float tx=cx-a*iw*0.5f-b*ih*0.5f;
+ const float ty=cy-d*iw*0.5f-e*ih*0.5f;
+ const juce::AffineTransform rotationAndScale(a,b,tx,d,e,ty);
+ g.drawImageTransformed(image,rotationAndScale,false);
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::MouseEvent&){
