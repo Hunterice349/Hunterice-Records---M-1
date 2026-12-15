@@ -46,7 +46,7 @@ public:
    if(!stereo)buffer.copyFrom(1,0,buffer,0,0,set->samples);
   }
   const auto currentTrack=owner.getTrack(index);
-  if(error.isEmpty()&&(!currentTrack||currentTrack->path!=expectedSourcePath))
+  if(error.isEmpty()&&(!currentTrack||currentTrack!=expectedSource))
    error="The deck source changed while stems were loading; the stale stem set was discarded.";
   const bool ok=error.isEmpty();
   if(ok)owner.installStemSet(index,std::move(set));
