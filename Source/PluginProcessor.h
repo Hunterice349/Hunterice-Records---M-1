@@ -25,7 +25,7 @@ public:
  void loadTrackAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
  bool loadTrack(int,const juce::File&,juce::String&);
  std::shared_ptr<const Track> getTrack(int) const;
- void adjustBpm(int,double); double getBpm(int) const; void seek(int,double); double position(int) const; void collectRetired();
+ void adjustBpm(int,double); void setBpm(int,double); double getBpm(int) const; void seek(int,double); double position(int) const; void collectRetired();
  static juce::AudioProcessorValueTreeState::ParameterLayout makeParameters();
 private:
  struct DState {
