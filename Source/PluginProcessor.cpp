@@ -3,6 +3,7 @@
 #include <cmath>
 #include <algorithm>
 #include <numeric>
+#include <limits>
 
 namespace {
 float readSample(const juce::AudioBuffer<float>& b,int c,double p) noexcept {
@@ -363,14 +364,16 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
             const double sampleA=sourceStartA+static_cast<double>(offset+i)*playbackA*(trackA?trackA->rate/rate:1.0);
             const double sampleB=sourceStartB+static_cast<double>(offset+i)*playbackB*(trackB?trackB->rate/rate:1.0);
             if(stemSetA){
-             float l=0.0f,r=0.0f;for(int st=0;st<4;++st)if(!stemMuteA[st]){l+=readSample(stemSetA->audio[static_cast<size_t>(st)],0,sampleA)*stemGainA[st];r+=readSample(stemSetA->audio[static_cast<size_t>(st)],1,sampleA)*stemGainA[st];}
+             float l=0.0f,r=0.0f;const double stemPosition=sampleA*(stemSetA->rate/(trackA?trackA->rate:stemSetA->rate));
+             for(int st=0;st<4;++st)if(!stemMuteA[st]){l+=readSample(stemSetA->audio[static_cast<size_t>(st)],0,stemPosition)*stemGainA[st];r+=readSample(stemSetA->audio[static_cast<size_t>(st)],1,stemPosition)*stemGainA[st];}
              deckBufferA.setSample(0,i,l);deckBufferA.setSample(1,i,r);
             }else{
              deckBufferA.setSample(0,i,trackA?readSample(trackA->audio,0,sampleA):0.0f);
              deckBufferA.setSample(1,i,trackA?readSample(trackA->audio,trackA->audio.getNumChannels()>1?1:0,sampleA):0.0f);
             }
             if(stemSetB){
-             float l=0.0f,r=0.0f;for(int st=0;st<4;++st)if(!stemMuteB[st]){l+=readSample(stemSetB->audio[static_cast<size_t>(st)],0,sampleB)*stemGainB[st];r+=readSample(stemSetB->audio[static_cast<size_t>(st)],1,sampleB)*stemGainB[st];}
+             float l=0.0f,r=0.0f;const double stemPosition=sampleB*(stemSetB->rate/(trackB?trackB->rate:stemSetB->rate));
+             for(int st=0;st<4;++st)if(!stemMuteB[st]){l+=readSample(stemSetB->audio[static_cast<size_t>(st)],0,stemPosition)*stemGainB[st];r+=readSample(stemSetB->audio[static_cast<size_t>(st)],1,stemPosition)*stemGainB[st];}
              deckBufferB.setSample(0,i,l);deckBufferB.setSample(1,i,r);
             }else{
              deckBufferB.setSample(0,i,trackB?readSample(trackB->audio,0,sampleB):0.0f);
