@@ -154,7 +154,8 @@ def main():
 
         print("Available M-1 artwork images:")
         for artwork in sorted(image_files(root), key=lambda path: str(path).casefold()):
-            print(f"  {artwork.relative_to(root)}")
+            safe_path = str(artwork.relative_to(root)).encode("ascii", "backslashreplace").decode("ascii")
+            print(f"  {safe_path}")
 
         case = find_case(root)
         save_rgb_case(case, output / "Case.jpg")
