@@ -26,8 +26,8 @@ private:
 
 class M1StemImport final : public juce::ThreadPoolJob {
 public:
- M1StemImport(HuntericeRecordsM1AudioProcessor& p,int deck,juce::File folder,std::function<void(bool,juce::String)> cb)
-  :ThreadPoolJob("M-1 load separated stems"),owner(p),index(deck),directory(std::move(folder)),done(std::move(cb)){}
+ M1StemImport(HuntericeRecordsM1AudioProcessor& p,int deck,juce::File folder,juce::String sourcePath,std::function<void(bool,juce::String)> cb)
+  :ThreadPoolJob("M-1 load separated stems"),owner(p),index(deck),directory(std::move(folder)),expectedSourcePath(std::move(sourcePath)),done(std::move(cb)){}
  JobStatus runJob() override {
   static const char* names[]={"drums","bass","other","vocals"};
   auto set=std::make_shared<HuntericeRecordsM1AudioProcessor::StemSet>();
@@ -45,13 +45,16 @@ public:
    if(!reader->read(&buffer,0,set->samples,0,true,stereo)){error="Could not decode stem: "+file.getFileName();break;}
    if(!stereo)buffer.copyFrom(1,0,buffer,0,0,set->samples);
   }
+  const auto currentTrack=owner.getTrack(index);
+  if(error.isEmpty()&&(!currentTrack||currentTrack->path!=expectedSourcePath))
+   error="The deck source changed while stems were loading; the stale stem set was discarded.";
   const bool ok=error.isEmpty();
   if(ok)owner.installStemSet(index,std::move(set));
   if(done){auto cb=done;juce::MessageManager::callAsync([cb,ok,error]{cb(ok,error);});}
   return jobHasFinished;
  }
 private:
- HuntericeRecordsM1AudioProcessor& owner;int index;juce::File directory;std::function<void(bool,juce::String)> done;
+ HuntericeRecordsM1AudioProcessor& owner;int index;juce::File directory;juce::String expectedSourcePath;std::function<void(bool,juce::String)> done;
 };
 
 class M1KeyMatch final : public juce::ThreadPoolJob {
@@ -484,7 +487,9 @@ void HuntericeRecordsM1AudioProcessor::installStemSet(int i,std::shared_ptr<cons
 }
 void HuntericeRecordsM1AudioProcessor::loadStemSetAsync(int i,const juce::File& folder,std::function<void(bool,juce::String)> cb){
  if(i<0||i>1){if(cb)cb(false,"Invalid deck selection.");return;}
- imports.addJob(new M1StemImport(*this,i,folder,std::move(cb)),true);
+ const auto source=getTrack(i);
+ if(!source){if(cb)cb(false,"Load audio into the selected deck before loading stems.");return;}
+ imports.addJob(new M1StemImport(*this,i,folder,source->path,std::move(cb)),true);
 }
 void HuntericeRecordsM1AudioProcessor::loadTrackAsync(int i,const juce::File&f,std::function<void(bool,juce::String)>cb){imports.addJob(new M1Import(*this,i,f,std::move(cb)),true);}
 void HuntericeRecordsM1AudioProcessor::separateTrackAsync(
