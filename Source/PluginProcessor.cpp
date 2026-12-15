@@ -152,6 +152,8 @@ public:
   arguments.add("--model-dir");arguments.add(modelDir.getFullPathName());
   const auto logFile=temporaryRoot.getChildFile("du-process.log");
   arguments.add("--log-file");arguments.add(logFile.getFullPathName());
+  const auto cancelFile=temporaryRoot.getChildFile("du-cancel.request");
+  arguments.add("--cancel-file");arguments.add(cancelFile.getFullPathName());
   juce::ChildProcess process;
   // Do not create stdout/stderr pipes here. JUCE's blocking wait does not
   // drain them, so a verbose child can fill the OS pipe and deadlock.
@@ -166,12 +168,10 @@ public:
    if(process.waitForProcessToFinish(200)){processFinished=true;break;}
   }
   if(shouldExit()){
-   // No stdout/stderr pipes are attached, so after kill we only wait for the
-   // child to exit; never attempt to read process output after killing it.
-   if(process.isRunning()){
-    process.kill();
-    process.waitForProcessToFinish(-1);
-   }
+   // Ask the Python supervisor to terminate Demucs and its entire process tree.
+   // Killing only Python could otherwise leave a CPU-heavy Demucs child alive.
+   cancelFile.replaceWithText("cancel");
+   process.waitForProcessToFinish(-1);
    cleanup();
    finish(false,"DU separation cancelled.");
    return jobHasFinished;
