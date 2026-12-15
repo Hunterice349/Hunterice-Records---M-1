@@ -20,17 +20,24 @@ jobs:
       - name: Verify and extract the exact supplied archive
         run: |
           test -s "Hunterice Records - M-1.rar"
-          mkdir extracted
+          mkdir -p extracted audit
+          echo "=== Archive metadata ==="
+          file "Hunterice Records - M-1.rar"
+          sha256sum "Hunterice Records - M-1.rar"
+          echo "=== Archive directory listing ==="
+          7z l -slt "Hunterice Records - M-1.rar" 2>&1 | tee audit/archive-list.txt
+          echo "=== Extraction log ==="
           set +e
-          7z x "Hunterice Records - M-1.rar" -oextracted -y
-          extract_status=$?
+          7z x "Hunterice Records - M-1.rar" -oextracted -y 2>&1 | tee audit/extract.log
+          extract_status=${PIPESTATUS[0]}
           set -e
           echo "7-Zip extraction exit code: $extract_status"
-          if [ "$extract_status" -gt 1 ]; then
-            echo "7-Zip reported a fatal extraction error."
-            exit "$extract_status"
+          echo "=== Extracted files ==="
+          find extracted -type f -printf '%P | %s bytes\\n' | tee audit/extracted-files.txt
+          if [ "$extract_status" -gt 1 ] || [ -z "$(find extracted -type f -print -quit)" ]; then
+            echo "::error::Archive extraction produced no files or reported a fatal error. See archive-list.txt and extract.log."
+            exit 1
           fi
-          test -n "$(find extracted -type f -print -quit)"
           python - <<'PY'
           from pathlib import Path
           from PIL import Image, ImageOps, ImageDraw
