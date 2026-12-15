@@ -68,13 +68,13 @@ class DUValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(SeparationError, "format mismatch"):
                 validate_stem_set(stem_dir)
 
-    def test_rejects_stems_that_do_not_match_source_timeline(self):
+    def test_rejects_stems_that_do_not_match_source_duration(self):
         with tempfile.TemporaryDirectory() as temp:
             stem_dir = Path(temp)
             for name in ("drums", "bass", "other", "vocals"):
                 self.make_wav(stem_dir / f"{name}.wav", frames=128)
-            with self.assertRaisesRegex(SeparationError, "expected 129"):
-                validate_stem_set(stem_dir, expected_sample_rate=44100, expected_frames=129)
+            with self.assertRaisesRegex(SeparationError, "duration"):
+                validate_stem_set(stem_dir, expected_duration_seconds=1.0)
 
     def test_existing_results_are_never_overwritten(self):
         with tempfile.TemporaryDirectory() as temp:
