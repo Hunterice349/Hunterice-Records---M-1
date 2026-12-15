@@ -11,7 +11,18 @@ public:
 private:
  class Dial:public juce::Slider{
  public:
-  explicit Dial(juce::Image i):image(std::move(i)){setSliderStyle(RotaryHorizontalVerticalDrag);setTextBoxStyle(NoTextBox,false,0,0);setRange(0,1,.001);}
+  explicit Dial(juce::Image i):image(std::move(i)){
+   setSliderStyle(RotaryHorizontalVerticalDrag);setTextBoxStyle(NoTextBox,false,0,0);setRange(0,1,.001);
+   valueEditor.setJustificationType(juce::Justification::centred);
+   valueEditor.setColour(juce::Label::backgroundColourId,juce::Colour(0xee101820));
+   valueEditor.setColour(juce::Label::textColourId,juce::Colours::white);
+   valueEditor.setColour(juce::Label::outlineColourId,juce::Colour(0xff63c8eb));
+   valueEditor.setEditable(false,true,false);
+   valueEditor.onTextChange=[this]{auto t=valueEditor.getText().trim().replace(",",".");if(t.isNotEmpty())setValue(t.getDoubleValue(),juce::sendNotificationSync);};
+   valueEditor.onEditorHide=[this]{valueEditor.setVisible(false);};
+   addAndMakeVisible(valueEditor);valueEditor.setVisible(false);
+   setTooltip("Turn to adjust; double-click to type an exact value");
+  }
   void paint(juce::Graphics&)override;
   void mouseDoubleClick(const juce::MouseEvent&)override;
  private:
