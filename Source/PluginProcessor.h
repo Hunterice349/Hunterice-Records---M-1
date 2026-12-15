@@ -12,6 +12,7 @@ class HuntericeRecordsM1AudioProcessor final : public juce::AudioProcessor {
 public:
  using juce::AudioProcessor::processBlock;
  struct Track { juce::AudioBuffer<float> audio; double rate=48000.0; juce::String path; std::vector<float> peaks; };
+ struct StemSet { std::array<juce::AudioBuffer<float>,4> audio; double rate=48000.0; int samples=0; };
  HuntericeRecordsM1AudioProcessor(); ~HuntericeRecordsM1AudioProcessor() override;
  void prepareToPlay(double,int) override; void releaseResources() override {}
  bool isBusesLayoutSupported(const BusesLayout&) const override;
@@ -27,6 +28,9 @@ public:
  void loadTrackAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
  bool loadTrack(int,const juce::File&,juce::String&);
  std::shared_ptr<const Track> getTrack(int) const;
+ std::shared_ptr<const StemSet> getStemSet(int) const;
+ void loadStemSetAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
+ void installStemSet(int,std::shared_ptr<const StemSet>);
  void adjustBpm(int,double); void setBpm(int,double); double getBpm(int) const; double getDetectedBpm(int) const; double getPlaybackRatio(int) const noexcept; void seek(int,double); double position(int) const; void beginScratch(int,double); void updateScratch(int,double,double); void endScratch(int); void collectRetired();
  void setEditorSize(int width,int height) noexcept; juce::Point<int> getEditorSize() const noexcept;
  void matchKeyAsync(int,std::function<void(bool,juce::String)> = {});
@@ -43,7 +47,9 @@ private:
  static void processD(DState&,float&,float&,double,float,float,float,float,float,float,float,bool) noexcept;
  void restorePath(int,juce::String,double targetBpm=0.0);
  void applyMatchKey(int,const m1::KeyResult&,const m1::KeyResult&);
- std::shared_ptr<Track> a,b; std::vector<std::shared_ptr<Track>> retired; std::mutex retiredMutex;
+ std::shared_ptr<Track> a,b;
+ std::shared_ptr<const StemSet> stemsA,stemsB;
+ std::vector<std::shared_ptr<Track>> retired; std::mutex retiredMutex;
  juce::ThreadPool imports{1};
  juce::ThreadPool duJobs{1};
  std::atomic<double> bpmA{120.0},bpmB{120.0},detectedBpmA{120.0},detectedBpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0};
