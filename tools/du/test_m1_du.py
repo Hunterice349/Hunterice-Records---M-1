@@ -47,7 +47,8 @@ class DUValidationTests(unittest.TestCase):
                 returncode = 0
 
                 def communicate(self, timeout=None):
-                    staging = Path(command[command.index("--out") + 1])
+                    args = command_holder[0]
+                    staging = Path(args[args.index("--out") + 1])
                     stem_dir = staging / "htdemucs" / "song"
                     stem_dir.mkdir(parents=True)
                     for name in ("drums", "bass", "other", "vocals"):
@@ -60,11 +61,10 @@ class DUValidationTests(unittest.TestCase):
             self_outer = self
 
             def fake_popen(args, **kwargs):
-                nonlocal command
-                command = args
+                command_holder[0] = args
                 return FakeDemucsProcess()
 
-            command = None
+            command_holder = [None]
             with patch("m1_du.subprocess.Popen", side_effect=fake_popen):
                 manifest = run_separation(source, output, model)
 
