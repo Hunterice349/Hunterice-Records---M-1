@@ -17,6 +17,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends p7zip-full
           python -m pip install --upgrade Pillow
+      - name: Restore supplied artwork archive from main
+        run: |
+          git fetch origin main --depth=1
+          git restore --source=FETCH_HEAD -- "Hunterice Records - M-1.rar"
       - name: Verify and extract the exact supplied archive
         run: |
           test -s "Hunterice Records - M-1.rar"
