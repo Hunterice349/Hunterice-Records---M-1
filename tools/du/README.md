@@ -40,6 +40,9 @@ Successful output is published atomically in a new `<output>/<input-name>/` fold
 
 All four files are checked before publication. Existing result folders are never
 overwritten. A failed run leaves the source WAV and any previous result folder
-untouched. The plugin-side worker, progress, cancellation, audition and export
-controls are the next integration stage; this helper by itself is not yet a
-completed in-plugin DU feature.
+untouched. The current M-1 work branch embeds this helper in the VST3 and connects
+the DU button to a background worker. In the plug-in, choose a local model
+folder, choose an output folder, then select Deck A or Deck B from the DU menu.
+The editor remains open while processing. The first integration reports the
+result folder in the status display; individual stem audition, per-stem gain,
+cancellation and in-screen stem management are still follow-up work.
