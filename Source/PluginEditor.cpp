@@ -145,6 +145,7 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
  bpmA.setFont(juce::Font(20.0f*s,juce::Font::bold));
  bpmB.setFont(juce::Font(20.0f*s,juce::Font::bold));
  status.setFont(juce::Font(fs));
+ dTitle.setFont(juce::Font(19.0f*s,juce::Font::bold));
  dTitle.setBounds(juce::roundToInt(18*s),juce::roundToInt(12*s),juce::roundToInt(430*s),juce::roundToInt(34*s));
  dClose.setBounds(juce::roundToInt(466*s),juce::roundToInt(10*s),juce::roundToInt(34*s),juce::roundToInt(32*s));
  dClose.setFont(juce::Font(18.0f*s,juce::Font::bold));
