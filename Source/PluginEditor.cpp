@@ -21,6 +21,11 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   mixB(image(M1Assets::KnobMixB_png,M1Assets::KnobMixB_pngSize)),
   panB(image(M1Assets::KnobPanB_png,M1Assets::KnobPanB_pngSize)),
   waveA(p,0),waveB(p,1){
+ const auto appData=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+     .getChildFile("Hunterice Records").getChildFile("M-1");
+ duModelDirectory=appData.getChildFile("models");
+ duOutputDirectory=juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+     .getChildFile("Hunterice Records").getChildFile("M-1 Stems");
  const auto savedSize=proc.getEditorSize();
  setSize(savedSize.x,savedSize.y);setResizable(true,true);setResizeLimits(688,384,2064,1152);getConstrainer()->setFixedAspectRatio(W/H);
  panA.setRange(-1,1,.001);panB.setRange(-1,1,.001);
@@ -91,7 +96,8 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   statusText("MATCH KEY - analysing both tracks...");
   proc.matchKeyAsync(1,[safe](bool ok,juce::String message){if(safe)safe->statusText(ok?message:"MATCH KEY FAILED - "+message);});
  };
- du.onClick=[this]{statusText("DU stem separation is not enabled yet.");};
+ du.setTooltip("Offline DU: separate the selected deck into drums, bass, other and vocals");
+ du.onClick=[this]{showDUMenu();};
  statusText("M-1 READY — click a deck screen to load audio.");startTimerHz(24);
 }
 
@@ -309,6 +315,66 @@ void HuntericeRecordsM1AudioProcessorEditor::choose(int i){
   safe->proc.loadTrackAsync(i,f,[safe,i,name=f.getFileName()](bool ok,juce::String e){
    if(safe)safe->statusText(ok?"LOADED: "+name+" | DETECTED "+juce::String(safe->proc.getDetectedBpm(i),1)+" BPM":"LOAD FAILED: "+e);
   });
+ });
+}
+
+
+void HuntericeRecordsM1AudioProcessorEditor::showDUMenu(){
+ juce::PopupMenu menu;
+ menu.addItem(1,"Separate Deck A");
+ menu.addItem(2,"Separate Deck B");
+ menu.addSeparator();
+ menu.addItem(3,"Choose local htdemucs model folder...");
+ menu.addItem(4,"Choose stems output folder...");
+ juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
+ menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&du),[safe](int result){
+  if(!safe)return;
+  if(result==1)safe->runDU(0);
+  else if(result==2)safe->runDU(1);
+  else if(result==3)safe->chooseDUFolder(true);
+  else if(result==4)safe->chooseDUFolder(false);
+ });
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::chooseDUFolder(bool chooseModelFolder){
+ const auto initial=chooseModelFolder?duModelDirectory:duOutputDirectory;
+ duChooser=std::make_unique<juce::FileChooser>(
+     chooseModelFolder?"Select local htdemucs model folder":"Select DU stems output folder",
+     initial,juce::String(),true);
+ juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
+ duChooser->launchAsync(juce::FileBrowserComponent::openMode
+     |juce::FileBrowserComponent::canSelectDirectories,[safe,chooseModelFolder](const juce::FileChooser& chooser){
+  if(!safe)return;
+  const auto folder=chooser.getResult();
+  if(!folder.isDirectory())return;
+  if(chooseModelFolder){
+   safe->duModelDirectory=folder;
+   safe->statusText("DU model folder set: "+folder.getFullPathName());
+  }else{
+   safe->duOutputDirectory=folder;
+   safe->statusText("DU output folder set: "+folder.getFullPathName());
+  }
+ });
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
+ if(!proc.getTrack(deck)){
+  statusText("DU: load a track into Deck "+juce::String(deck==0?"A":"B")+" first.");
+  return;
+ }
+ if(!duModelDirectory.isDirectory()
+    ||!duModelDirectory.getChildFile("955717e8-8726e21a.th").existsAsFile()){
+  statusText("DU: choose a folder containing the local htdemucs checkpoint first.");
+  return;
+ }
+ if(!duOutputDirectory.isDirectory()&&!duOutputDirectory.createDirectory()){
+  statusText("DU: could not create the stems output folder.");
+  return;
+ }
+ statusText("DU: separating Deck "+juce::String(deck==0?"A":"B")+" offline. The editor will stay open.");
+ juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
+ proc.separateTrackAsync(deck,duModelDirectory,duOutputDirectory,[safe,deck](bool ok,juce::String message){
+  if(safe)safe->statusText(ok?"DU COMPLETE — "+message:"DU FAILED — "+message);
  });
 }
 
