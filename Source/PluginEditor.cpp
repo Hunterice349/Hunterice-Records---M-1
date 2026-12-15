@@ -106,7 +106,7 @@ void HuntericeRecordsM1AudioProcessorEditor::M1ButtonLookAndFeel::drawButtonBack
  const float width=static_cast<float>(button.getWidth()),height=static_cast<float>(button.getHeight());
  auto face=juce::Rectangle<float>(2.0f,2.0f,width-4.0f,height-5.0f);
  const float animated=static_cast<float>(button.getProperties()
-     .getWithDefault("m1PressDepth",0.0)));
+     .getWithDefault("m1PressDepth",0.0));
  const float depth=juce::jlimit(0.0f,1.0f,animated);
  const float pressOffset=2.0f*depth;
  g.setColour(juce::Colour(0xa9000000));g.fillRoundedRectangle(face.translated(0.0f,3.0f),7.0f);
