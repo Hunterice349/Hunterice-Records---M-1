@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <vector>
+#include "MatchKey.h"
 
 class HuntericeRecordsM1AudioProcessor final : public juce::AudioProcessor {
 public:
@@ -26,6 +27,9 @@ public:
  bool loadTrack(int,const juce::File&,juce::String&);
  std::shared_ptr<const Track> getTrack(int) const;
  void adjustBpm(int,double); void setBpm(int,double); double getBpm(int) const; void seek(int,double); double position(int) const; void collectRetired();
+ void matchKeyAsync(int,std::function<void(bool,juce::String)> = {});
+ juce::String getDetectedKey(int) const;
+ float getPitchShift(int) const;
  static juce::AudioProcessorValueTreeState::ParameterLayout makeParameters();
 private:
  struct DState {
@@ -34,9 +38,15 @@ private:
  };
  static void processD(DState&,float&,float&,double,float,float,float,float,float,float,float,bool) noexcept;
  void restorePath(int,juce::String);
+ void applyMatchKey(int,const m1::KeyResult&,const m1::KeyResult&);
  std::shared_ptr<Track> a,b; std::vector<std::shared_ptr<Track>> retired; std::mutex retiredMutex;
  juce::ThreadPool imports{1};
  std::atomic<double> bpmA{120.0},bpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0};
+ std::atomic<int> keyA{-1},keyB{-1};
+ std::atomic<bool> minorA{false},minorB{false};
+ std::atomic<float> pitchShiftA{0.0f},pitchShiftB{0.0f};
+ m1::PitchShifter shifterA,shifterB;
+ juce::AudioBuffer<float> deckBufferA,deckBufferB;
  double rate=48000.0, fallbackTime=0.0;
  juce::SmoothedValue<float> gainA,gainB,panA,panB;
  DState dStateA,dStateB;
