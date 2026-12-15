@@ -21,7 +21,8 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   mixB(image(M1Assets::KnobMixB_png,M1Assets::KnobMixB_pngSize)),
   panB(image(M1Assets::KnobPanB_png,M1Assets::KnobPanB_pngSize)),
   waveA(p,0),waveB(p,1){
- setSize(1032,576);setResizable(true,true);setResizeLimits(688,384,2064,1152);getConstrainer()->setFixedAspectRatio(W/H);
+ const auto savedSize=proc.getEditorSize();
+ setSize(savedSize.x,savedSize.y);setResizable(true,true);setResizeLimits(688,384,2064,1152);getConstrainer()->setFixedAspectRatio(W/H);
  panA.setRange(-1,1,.001);panB.setRange(-1,1,.001);
  for(auto*c:std::array<juce::Component*,8>{&color,&scratch,&mixA,&panA,&mixB,&panB,&waveA,&waveB})addAndMakeVisible(c);
  for(auto*b:std::array<juce::TextButton*,8>{&dButtonA,&dButtonB,&downA,&upA,&downB,&upB,&mkA,&mkB}){style(*b);addAndMakeVisible(b);}
@@ -144,6 +145,7 @@ void HuntericeRecordsM1AudioProcessorEditor::paint(juce::Graphics&g){
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::resized(){
+ proc.setEditorSize(getWidth(),getHeight());
  // A single uniform scale is used for every element. The editor constrainer
  // preserves the chassis aspect ratio, so artwork and hit areas never distort.
  const float s=juce::jmin(getWidth()/W,getHeight()/H);
@@ -204,7 +206,7 @@ void HuntericeRecordsM1AudioProcessorEditor::choose(int i){
   if(!safe) return;
   auto f=c.getResult();
   if(f==juce::File()) return;
-  safe->proc.loadTrackAsync(i,f,[safe,name=f.getFileName()](bool ok,juce::String e){
+  safe->proc.loadTrackAsync(i,f,[safe,i,name=f.getFileName()](bool ok,juce::String e){
    if(safe)safe->statusText(ok?"LOADED: "+name+" | DETECTED "+juce::String(safe->proc.getDetectedBpm(i),1)+" BPM":"LOAD FAILED: "+e);
   });
  });

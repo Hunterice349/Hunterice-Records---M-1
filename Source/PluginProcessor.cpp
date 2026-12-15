@@ -36,9 +36,9 @@ public:
   auto ka=m1::detectKey(a->audio,a->rate); auto kb=m1::detectKey(b->audio,b->rate);
   if(ka.tonic<0||kb.tonic<0){finish(false,"Could not detect a stable musical key. Try a longer tonal section.");return jobHasFinished;}
   const auto& from=sourceDeck==0?ka:kb; const auto& to=sourceDeck==0?kb:ka;
-  int shift=(to.tonic-from.tonic+12)%12; if(shift>6)shift-=12;
+  const int shift=m1::findBestMatchShift(from,to);
   owner.applyMatchKey(sourceDeck,ka,kb);
-  finish(true,juce::String(sourceDeck==0?"Deck A: ":"Deck B: ")+from.name()+" -> "+to.name()+" ("+(shift>=0?"+":"")+juce::String(shift)+" semitones)");
+  finish(true,juce::String(sourceDeck==0?"Deck A: ":"Deck B: ")+from.name()+" -> "+to.name()+" (best tonal fit: "+(shift>=0?"+":"")+juce::String(shift)+" semitones)");
   return jobHasFinished;
  }
 private:
@@ -273,7 +273,7 @@ void HuntericeRecordsM1AudioProcessor::matchKeyAsync(int deck,std::function<void
 void HuntericeRecordsM1AudioProcessor::applyMatchKey(int deck,const m1::KeyResult& ka,const m1::KeyResult& kb){
  keyA.store(ka.tonic);keyB.store(kb.tonic);minorA.store(ka.minor);minorB.store(kb.minor);
  const auto& from=deck==0?ka:kb;const auto& to=deck==0?kb:ka;
- int shift=(to.tonic-from.tonic+12)%12;if(shift>6)shift-=12;
+ int shift=m1::findBestMatchShift(from,to);
  (deck==0?pitchShiftA:pitchShiftB).store(static_cast<float>(shift));
 }
 juce::String HuntericeRecordsM1AudioProcessor::getDetectedKey(int deck)const{
@@ -309,6 +309,15 @@ double HuntericeRecordsM1AudioProcessor::position(int i)const{
  const double d=t->audio.getNumSamples()/t->rate;
  return std::fmod(juce::jmax(0.0,hostTime.load()*getPlaybackRatio(i)+(i==0?seekA:seekB).load()),d);
 }
+void HuntericeRecordsM1AudioProcessor::setEditorSize(int width,int height) noexcept {
+ editorWidth.store(juce::jlimit(688,2064,width),std::memory_order_relaxed);
+ editorHeight.store(juce::jlimit(384,1152,height),std::memory_order_relaxed);
+}
+juce::Point<int> HuntericeRecordsM1AudioProcessor::getEditorSize() const noexcept {
+ const int w=juce::jlimit(688,2064,editorWidth.load(std::memory_order_relaxed));
+ const int h=juce::jlimit(384,1152,editorHeight.load(std::memory_order_relaxed));
+ return {w,h};
+}
 void HuntericeRecordsM1AudioProcessor::collectRetired(){
  std::lock_guard<std::mutex>l(retiredMutex);
  retired.erase(std::remove_if(retired.begin(),retired.end(),[](auto&p){return p.use_count()==1;}),retired.end());
@@ -317,6 +326,7 @@ void HuntericeRecordsM1AudioProcessor::getStateInformation(juce::MemoryBlock&d){
  auto s=parameters.copyState();auto x=getTrack(0),y=getTrack(1);
  s.setProperty("aPath",x?x->path:juce::String(),nullptr);s.setProperty("bPath",y?y->path:juce::String(),nullptr);
  s.setProperty("aBpm",bpmA.load(),nullptr);s.setProperty("bBpm",bpmB.load(),nullptr);
+ s.setProperty("editorWidth",editorWidth.load(),nullptr);s.setProperty("editorHeight",editorHeight.load(),nullptr);
  if(auto xml=s.createXml())copyXmlToBinary(*xml,d);
 }
 void HuntericeRecordsM1AudioProcessor::restorePath(int i,juce::String p,double targetBpm){if(p.isNotEmpty())loadTrackAsync(i,juce::File(p),[this,i,targetBpm](bool ok,juce::String){if(ok && targetBpm>=60.0)setBpm(i,targetBpm);});}
@@ -325,7 +335,8 @@ void HuntericeRecordsM1AudioProcessor::setStateInformation(const void*d,int n){
  auto s=juce::ValueTree::fromXml(*x);if(!s.isValid()||!s.hasType("M1_STATE"))return;
  auto ap=s.getProperty("aPath").toString(),bp=s.getProperty("bPath").toString();
  const double av=s.getProperty("aBpm",120.0),bv=s.getProperty("bBpm",120.0);
- for(auto*k:{"aPath","bPath","aBpm","bBpm"})s.removeProperty(k,nullptr);
+ setEditorSize(static_cast<int>(s.getProperty("editorWidth",1032)),static_cast<int>(s.getProperty("editorHeight",576)));
+ for(auto*k:{"aPath","bPath","aBpm","bBpm","editorWidth","editorHeight"})s.removeProperty(k,nullptr);
  parameters.replaceState(s);bpmA.store(av);bpmB.store(bv);restorePath(0,ap,av);restorePath(1,bp,bv);
 }
 juce::AudioProcessorEditor* HuntericeRecordsM1AudioProcessor::createEditor(){return new HuntericeRecordsM1AudioProcessorEditor(*this);}

@@ -88,13 +88,14 @@ KeyResult detectKey(const juce::AudioBuffer<float>& audio, double sampleRate) {
     const double total=std::accumulate(chroma.begin(),chroma.end(),0.0);
     if(usefulFrames<3 || total<1.0e-5) return result;
     for(auto& value:chroma) value/=total;
+    for(size_t i=0;i<chroma.size();++i) result.chroma[i]=static_cast<float>(chroma[i]);
 
     float best=-2.0f, second=-2.0f;
     int bestTonic=-1; bool bestMinor=false;
     for(int tonic=0;tonic<12;++tonic) {
         const float major=correlation(chroma,majorProfile,tonic);
         const float minor=correlation(chroma,minorProfile,tonic);
-        for(const auto candidate : {std::pair<float,bool>{major,false},
+        for(const auto& candidate : {std::pair<float,bool>{major,false},
                                     std::pair<float,bool>{minor,true}}) {
             if(candidate.first>best) {
                 second=best; best=candidate.first;
@@ -107,6 +108,38 @@ KeyResult detectKey(const juce::AudioBuffer<float>& audio, double sampleRate) {
     result.confidence=juce::jlimit(0.0f,1.0f,(best-second)*2.5f);
     if(best<0.05f || result.confidence<0.015f) result.tonic=-1;
     return result;
+}
+
+int findBestMatchShift(const KeyResult& source,const KeyResult& target) noexcept {
+    if(source.tonic<0 || target.tonic<0) return 0;
+    double sourceEnergy=0.0,targetEnergy=0.0;
+    for(int i=0;i<12;++i) {
+        sourceEnergy+=static_cast<double>(source.chroma[static_cast<size_t>(i)])*source.chroma[static_cast<size_t>(i)];
+        targetEnergy+=static_cast<double>(target.chroma[static_cast<size_t>(i)])*target.chroma[static_cast<size_t>(i)];
+    }
+    if(sourceEnergy<1.0e-12 || targetEnergy<1.0e-12) {
+        int fallback=(target.tonic-source.tonic+12)%12;
+        if(fallback>6) fallback-=12;
+        return fallback;
+    }
+    const double norm=std::sqrt(sourceEnergy*targetEnergy);
+    int bestShift=0;
+    double bestScore=-1.0e9;
+    for(int shift=-6;shift<=6;++shift) {
+        double score=0.0;
+        for(int note=0;note<12;++note) {
+            const int shifted=(note+shift+12)%12;
+            score+=static_cast<double>(source.chroma[static_cast<size_t>(note)])*
+                   target.chroma[static_cast<size_t>(shifted)];
+        }
+        score/=norm;
+        const int shiftedTonic=(source.tonic+shift+12)%12;
+        if(shiftedTonic==target.tonic) score+=0.12;
+        // Prefer a small move only when the tonal-fit scores are effectively tied.
+        score-=0.0015*std::abs(shift);
+        if(score>bestScore) { bestScore=score; bestShift=shift; }
+    }
+    return bestShift;
 }
 
 void PitchShifter::prepare(double sr, int) {

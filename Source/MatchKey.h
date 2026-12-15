@@ -10,10 +10,12 @@ struct KeyResult {
     int tonic = -1;             // C=0 ... B=11; -1 means insufficient tonal evidence
     bool minor = false;
     float confidence = 0.0f;
+    std::array<float,12> chroma{};
     juce::String name() const;
 };
 
 KeyResult detectKey(const juce::AudioBuffer<float>& audio, double sampleRate);
+int findBestMatchShift(const KeyResult& source,const KeyResult& target) noexcept;
 
 class PitchShifter {
 public:
