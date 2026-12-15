@@ -26,7 +26,7 @@ public:
  void getStateInformation(juce::MemoryBlock&) override; void setStateInformation(const void*,int) override;
  juce::AudioProcessorValueTreeState parameters;
  void loadTrackAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
- bool loadTrack(int,const juce::File&,juce::String&);
+ bool loadTrack(int,const juce::File&,juce::String&,const std::function<bool()>& shouldCancel = {});
  std::shared_ptr<const Track> getTrack(int) const;
  std::shared_ptr<const StemSet> getStemSet(int) const;
  void loadStemSetAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
