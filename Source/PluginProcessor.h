@@ -53,6 +53,11 @@ private:
  std::vector<std::shared_ptr<const StemSet>> retiredStemSets;
  std::mutex retiredMutex;
  std::array<juce::SmoothedValue<float>,4> stemLevelA,stemLevelB;
+ using RawParameter = std::atomic<float>;
+ std::array<std::array<RawParameter*,4>,2> stemGainParams{},stemMuteParams{},stemSoloParams{};
+ std::array<std::array<RawParameter*,9>,2> deckDParams{};
+ std::array<RawParameter*,2> mixParams{},panParams{};
+ RawParameter* colorParam=nullptr;
  juce::ThreadPool imports{1};
  juce::ThreadPool duJobs{1};
  std::atomic<double> bpmA{120.0},bpmB{120.0},detectedBpmA{120.0},detectedBpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0};
