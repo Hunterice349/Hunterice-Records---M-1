@@ -428,7 +428,8 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
   statusText("DU: could not create the stems output folder.");
   return;
  }
- const auto sourcePath=proc.getTrack(deck)->path;
+ const auto sourceTrack=proc.getTrack(deck);
+ const auto sourcePath=sourceTrack->path;
  const auto outputDirectory=duOutputDirectory;
  statusText("DU: separating Deck "+juce::String(deck==0?"A":"B")+" offline. The editor will stay open.");
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
