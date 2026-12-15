@@ -195,7 +195,29 @@ private:
 
 HuntericeRecordsM1AudioProcessor::HuntericeRecordsM1AudioProcessor()
  :AudioProcessor(BusesProperties().withOutput("Output",juce::AudioChannelSet::stereo(),true)),
-  parameters(*this,nullptr,"M1_STATE",makeParameters()){}
+  parameters(*this,nullptr,"M1_STATE",makeParameters())
+{
+ const auto cache=[this](const juce::String& id){return parameters.getRawParameterValue(id);};
+ for(int deck=0;deck<2;++deck){
+  const juce::String suffix=deck==0?"A":"B";
+  const char* stemNames[]={"Drums","Bass","Other","Vocals"};
+  for(int stem=0;stem<4;++stem){
+   const juce::String name(stemNames[stem]);
+   stemGainParams[static_cast<size_t>(deck)][static_cast<size_t>(stem)]=cache("stem"+name+suffix);
+   stemMuteParams[static_cast<size_t>(deck)][static_cast<size_t>(stem)]=cache("stemMute"+name+suffix);
+   stemSoloParams[static_cast<size_t>(deck)][static_cast<size_t>(stem)]=cache("stemSolo"+name+suffix);
+  }
+  auto& d=deckDParams[static_cast<size_t>(deck)];
+  d[0]=cache("dEnable"+suffix); d[1]=cache("dAuto"+suffix);
+  d[2]=cache("dThreshold"+suffix); d[3]=cache("dRatio"+suffix);
+  d[4]=cache("dLow"+suffix); d[5]=cache("dMid"+suffix);
+  d[6]=cache("dHigh"+suffix); d[7]=cache("dLimit"+suffix);
+  d[8]=cache("dTransient"+suffix);
+  mixParams[static_cast<size_t>(deck)]=cache("mix"+suffix);
+  panParams[static_cast<size_t>(deck)]=cache("pan"+suffix);
+ }
+ colorParam=cache("color");
+}
 HuntericeRecordsM1AudioProcessor::~HuntericeRecordsM1AudioProcessor(){duJobs.removeAllJobs(true,-1);imports.removeAllJobs(true,-1);}
 
 juce::AudioProcessorValueTreeState::ParameterLayout HuntericeRecordsM1AudioProcessor::makeParameters(){
@@ -357,18 +379,18 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     const auto stemSetA = std::atomic_load(&stemsA);
     const auto stemSetB = std::atomic_load(&stemsB);
     if (!trackA && !trackB) return;
-    const char* stemNames[]={"Drums","Bass","Other","Vocals"};
     float stemGainA[4]{},stemGainB[4]{}; bool stemMuteA[4]{},stemMuteB[4]{},stemSoloA[4]{},stemSoloB[4]{};
     for(int st=0;st<4;++st){
-     const auto* ga=parameters.getRawParameterValue("stem"+juce::String(stemNames[st])+"A");
-     const auto* gb=parameters.getRawParameterValue("stem"+juce::String(stemNames[st])+"B");
-     const auto* ma=parameters.getRawParameterValue("stemMute"+juce::String(stemNames[st])+"A");
-     const auto* mb=parameters.getRawParameterValue("stemMute"+juce::String(stemNames[st])+"B");
-     const auto* sa=parameters.getRawParameterValue("stemSolo"+juce::String(stemNames[st])+"A");
-     const auto* sb=parameters.getRawParameterValue("stemSolo"+juce::String(stemNames[st])+"B");
-     stemGainA[st]=ga?ga->load():1.0f;stemGainB[st]=gb?gb->load():1.0f;
-     stemMuteA[st]=ma&&ma->load()>0.5f;stemMuteB[st]=mb&&mb->load()>0.5f;
-     stemSoloA[st]=sa&&sa->load()>0.5f;stemSoloB[st]=sb&&sb->load()>0.5f;
+     const auto index=static_cast<size_t>(st);
+     const auto* ga=stemGainParams[0][index]; const auto* gb=stemGainParams[1][index];
+     const auto* ma=stemMuteParams[0][index]; const auto* mb=stemMuteParams[1][index];
+     const auto* sa=stemSoloParams[0][index]; const auto* sb=stemSoloParams[1][index];
+     stemGainA[st]=ga?ga->load(std::memory_order_relaxed):1.0f;
+     stemGainB[st]=gb?gb->load(std::memory_order_relaxed):1.0f;
+     stemMuteA[st]=ma&&ma->load(std::memory_order_relaxed)>0.5f;
+     stemMuteB[st]=mb&&mb->load(std::memory_order_relaxed)>0.5f;
+     stemSoloA[st]=sa&&sa->load(std::memory_order_relaxed)>0.5f;
+     stemSoloB[st]=sb&&sb->load(std::memory_order_relaxed)>0.5f;
     }
 
     const bool anySoloA=std::any_of(std::begin(stemSoloA),std::end(stemSoloA),[](bool v){return v;});
@@ -379,27 +401,27 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     }
     shifterA.setSemitones(pitchShiftA.load());
     shifterB.setSemitones(pitchShiftB.load());
-    gainA.setTargetValue(std::pow(parameters.getRawParameterValue("mixA")->load(), 2.0f) * 0.5f);
-    gainB.setTargetValue(std::pow(parameters.getRawParameterValue("mixB")->load(), 2.0f) * 0.5f);
-    panA.setTargetValue(parameters.getRawParameterValue("panA")->load());
-    panB.setTargetValue(parameters.getRawParameterValue("panB")->load());
-    const float colorControl=parameters.getRawParameterValue("color")->load();
+    const auto loadCached=[](const RawParameter* value,float fallback) noexcept {
+        return value!=nullptr?value->load(std::memory_order_relaxed):fallback;
+    };
+    gainA.setTargetValue(std::pow(loadCached(mixParams[0],0.85f),2.0f)*0.5f);
+    gainB.setTargetValue(std::pow(loadCached(mixParams[1],0.85f),2.0f)*0.5f);
+    panA.setTargetValue(loadCached(panParams[0],0.0f));
+    panB.setTargetValue(loadCached(panParams[1],0.0f));
+    const float colorControl=loadCached(colorParam,0.0f);
     colorA.setTargetValue(colorControl); colorB.setTargetValue(colorControl);
 
-    const bool dEnableA = parameters.getRawParameterValue("dEnableA")->load() > 0.5f;
-    const bool dEnableB = parameters.getRawParameterValue("dEnableB")->load() > 0.5f;
-    const bool dAutoA = parameters.getRawParameterValue("dAutoA")->load() > 0.5f;
-    const bool dAutoB = parameters.getRawParameterValue("dAutoB")->load() > 0.5f;
-    const auto get = [this](const juce::String& id, float fallback) {
-        const auto* value = parameters.getRawParameterValue(id);
-        return value != nullptr ? value->load() : fallback;
-    };
-    const float thA=get("dThresholdA",-18.0f), raA=get("dRatioA",2.2f);
-    const float loA=get("dLowA",0.0f), miA=get("dMidA",0.0f), hiA=get("dHighA",0.0f);
-    const float liA=get("dLimitA",-1.0f), trA=get("dTransientA",0.0f);
-    const float thB=get("dThresholdB",-18.0f), raB=get("dRatioB",2.2f);
-    const float loB=get("dLowB",0.0f), miB=get("dMidB",0.0f), hiB=get("dHighB",0.0f);
-    const float liB=get("dLimitB",-1.0f), trB=get("dTransientB",0.0f);
+    const auto& dA=deckDParams[0]; const auto& dB=deckDParams[1];
+    const bool dEnableA=loadCached(dA[0],0.0f)>0.5f;
+    const bool dEnableB=loadCached(dB[0],0.0f)>0.5f;
+    const bool dAutoA=loadCached(dA[1],1.0f)>0.5f;
+    const bool dAutoB=loadCached(dB[1],1.0f)>0.5f;
+    const float thA=loadCached(dA[2],-18.0f),raA=loadCached(dA[3],2.2f);
+    const float loA=loadCached(dA[4],0.0f),miA=loadCached(dA[5],0.0f),hiA=loadCached(dA[6],0.0f);
+    const float liA=loadCached(dA[7],-1.0f),trA=loadCached(dA[8],0.0f);
+    const float thB=loadCached(dB[2],-18.0f),raB=loadCached(dB[3],2.2f);
+    const float loB=loadCached(dB[4],0.0f),miB=loadCached(dB[5],0.0f),hiB=loadCached(dB[6],0.0f);
+    const float liB=loadCached(dB[7],-1.0f),trB=loadCached(dB[8],0.0f);
 
     const double speedA=getPlaybackRatio(0), speedB=getPlaybackRatio(1);
     const bool scratchingA=scratchActiveA.load(std::memory_order_relaxed);
