@@ -368,6 +368,8 @@ void HuntericeRecordsM1AudioProcessorEditor::showDUMenu(){
  juce::PopupMenu menu;
  menu.addItem(1,"Separate Deck A");
  menu.addItem(2,"Separate Deck B");
+ menu.addItem(5,"Open Deck A Stem Mixer",proc.getStemSet(0)!=nullptr);
+ menu.addItem(6,"Open Deck B Stem Mixer",proc.getStemSet(1)!=nullptr);
  menu.addSeparator();
  menu.addItem(3,"Choose local htdemucs model folder...");
  menu.addItem(4,"Choose stems output folder...");
@@ -376,6 +378,8 @@ void HuntericeRecordsM1AudioProcessorEditor::showDUMenu(){
   if(!safe)return;
   if(result==1)safe->runDU(0);
   else if(result==2)safe->runDU(1);
+  else if(result==5)safe->showStemPanel(0);
+  else if(result==6)safe->showStemPanel(1);
   else if(result==3)safe->chooseDUFolder(true);
   else if(result==4)safe->chooseDUFolder(false);
  });
