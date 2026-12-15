@@ -364,6 +364,15 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
 
 std::shared_ptr<const HuntericeRecordsM1AudioProcessor::Track> HuntericeRecordsM1AudioProcessor::getTrack(int i)const{return i==0?std::atomic_load(&a):std::atomic_load(&b);}
 void HuntericeRecordsM1AudioProcessor::loadTrackAsync(int i,const juce::File&f,std::function<void(bool,juce::String)>cb){imports.addJob(new M1Import(*this,i,f,std::move(cb)),true);}
+void HuntericeRecordsM1AudioProcessor::separateTrackAsync(
+ int deck,const juce::File& modelDirectory,const juce::File& outputDirectory,
+ std::function<void(bool,juce::String)> callback){
+ if(deck<0||deck>1){
+  if(callback)callback(false,"Invalid deck selection.");
+  return;
+ }
+ imports.addJob(new M1DUJob(*this,deck,modelDirectory,outputDirectory,std::move(callback)),true);
+}
 bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::String&e){
  if(i<0||i>1||!f.existsAsFile()){e="File not found";return false;}
  juce::AudioFormatManager fm;fm.registerBasicFormats();std::unique_ptr<juce::AudioFormatReader>rd(fm.createReaderFor(f));
