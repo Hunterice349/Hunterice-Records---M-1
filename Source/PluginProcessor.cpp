@@ -183,6 +183,7 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
  (i==0?bpmA:bpmB).store(120.0);e.clear();return true;
 }
 void HuntericeRecordsM1AudioProcessor::adjustBpm(int i,double d){auto&v=i==0?bpmA:bpmB;v.store(juce::jlimit(60.0,200.0,v.load()+d));}
+void HuntericeRecordsM1AudioProcessor::setBpm(int i,double v){(i==0?bpmA:bpmB).store(juce::jlimit(60.0,200.0,v));}
 double HuntericeRecordsM1AudioProcessor::getBpm(int i)const{return(i==0?bpmA:bpmB).load();}
 void HuntericeRecordsM1AudioProcessor::seek(int i,double s){(i==0?seekA:seekB).store(s-hostTime.load());}
 double HuntericeRecordsM1AudioProcessor::position(int i)const{
