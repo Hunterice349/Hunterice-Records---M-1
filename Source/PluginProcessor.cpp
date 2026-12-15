@@ -296,16 +296,45 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     juce::ScopedNoDenormals noDenormals;
     out.clear();
     auto* playHead = getPlayHead();
-    if (playHead == nullptr) return;
-    const auto position = playHead->getPosition();
+    const auto position = playHead != nullptr ? playHead->getPosition()
+                                               : juce::Optional<juce::AudioPlayHead::PositionInfo>{};
     if (!position || !position->getIsPlaying()) {
+        // Clear delay-line history once when transport stops. This prevents
+        // stale pre-stop audio from leaking into the next playback start.
+        if (wasPlaying) {
+            shifterA.reset();
+            shifterB.reset();
+            dStateA = DState{};
+            dStateB = DState{};
+            masterLimiterEnvelope = 0.0f;
+        }
+        wasPlaying = false;
+        hasPreviousTransport = false;
         fallbackTime = 0.0;
         hostTime.store(0.0);
         return;
     }
 
     const double transportTime = position->getTimeInSeconds().orFallback(fallbackTime);
-    fallbackTime = transportTime + static_cast<double>(out.getNumSamples()) / rate;
+    const double blockDuration = static_cast<double>(out.getNumSamples()) / rate;
+    const double expectedTransportTime = transportTime + blockDuration;
+    // A seek, loop wrap, or host reposition is a discontinuity. Reset the
+    // pitch-shifter delay lines so audio from the old location cannot bleed
+    // into the newly selected position.
+    const double discontinuityTolerance = juce::jmax(0.05, blockDuration * 2.0);
+    const bool transportDiscontinuity = !wasPlaying || !hasPreviousTransport
+        || std::abs(transportTime - expectedNextTransportTime) > discontinuityTolerance;
+    if (transportDiscontinuity) {
+        shifterA.reset();
+        shifterB.reset();
+        dStateA = DState{};
+        dStateB = DState{};
+        masterLimiterEnvelope = 0.0f;
+    }
+    wasPlaying = true;
+    hasPreviousTransport = true;
+    expectedNextTransportTime = expectedTransportTime;
+    fallbackTime = expectedTransportTime;
     hostTime.store(transportTime);
     const auto trackA = std::atomic_load(&a);
     const auto trackB = std::atomic_load(&b);
