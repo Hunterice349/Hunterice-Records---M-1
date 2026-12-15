@@ -45,6 +45,7 @@ private:
  void applyMatchKey(int,const m1::KeyResult&,const m1::KeyResult&);
  std::shared_ptr<Track> a,b; std::vector<std::shared_ptr<Track>> retired; std::mutex retiredMutex;
  juce::ThreadPool imports{1};
+ juce::ThreadPool duJobs{1};
  std::atomic<double> bpmA{120.0},bpmB{120.0},detectedBpmA{120.0},detectedBpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0};
  std::atomic<double> scratchPositionA{0.0},scratchPositionB{0.0},scratchVelocityA{0.0},scratchVelocityB{0.0};
  std::atomic<bool> scratchActiveA{false},scratchActiveB{false};
