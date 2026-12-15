@@ -44,7 +44,7 @@ jobs:
           fi
           python - <<'PY'
           from pathlib import Path
-          from PIL import Image, ImageOps, ImageDraw
+          from PIL import Image, ImageDraw
           import json, csv
           root = Path("extracted")
           files = sorted(p for p in root.rglob("*") if p.is_file())
@@ -71,7 +71,7 @@ jobs:
                   except Exception as e:
                       row["image_error"] = str(e)
               rows.append(row)
-          Path("audit").mkdir()
+          Path("audit").mkdir(exist_ok=True)
           (Path("audit")/"manifest.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
           with (Path("audit")/"manifest.csv").open("w", newline="", encoding="utf-8-sig") as f:
               w=csv.DictWriter(f, fieldnames=sorted({k for r in rows for k in r}))
