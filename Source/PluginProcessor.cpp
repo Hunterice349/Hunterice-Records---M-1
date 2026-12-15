@@ -335,7 +335,10 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     hasPreviousTransport = true;
     expectedNextTransportTime = expectedTransportTime;
     fallbackTime = expectedTransportTime;
-    hostTime.store(transportTime);
+    // Publish the transport time at the end of this block. UI seek/BPM/Scratch
+    // updates are then anchored to the position the host will report for the
+    // next block, avoiding a one-block jump when a gesture ends between blocks.
+    hostTime.store(expectedTransportTime);
     const auto trackA = std::atomic_load(&a);
     const auto trackB = std::atomic_load(&b);
     const auto stemSetA = std::atomic_load(&stemsA);
