@@ -59,9 +59,12 @@ def validate_model_dir(model_dir: Path) -> Path:
     return checkpoint
 
 
-def validate_stem_set(stem_dir: Path, expected_sample_rate: int | None = None,
-                      expected_frames: int | None = None) -> dict:
-    """Verify all four outputs are readable PCM WAVs with matching timelines."""
+def validate_stem_set(stem_dir: Path, expected_duration_seconds: float | None = None) -> dict:
+    """Verify all four outputs are readable PCM WAVs with matching timelines.
+
+    Demucs may resample to the model's native rate, so compare duration rather
+    than requiring the stem sample rate to equal the source sample rate.
+    """
     reference = None
     for stem in STEMS:
         path = stem_dir / f"{stem}.wav"
@@ -73,17 +76,14 @@ def validate_stem_set(stem_dir: Path, expected_sample_rate: int | None = None,
             raise SeparationError(
                 f"Stem format mismatch: {stem}.wav is {current}, expected {reference}."
             )
-        if expected_sample_rate is not None and sample_rate != expected_sample_rate:
-            raise SeparationError(
-                f"{stem}.wav sample rate is {sample_rate} Hz; "
-                f"expected {expected_sample_rate} Hz."
-            )
-        if expected_frames is not None and frames != expected_frames:
-            raise SeparationError(
-                f"{stem}.wav contains {frames} frames; expected {expected_frames}."
-            )
+        if expected_duration_seconds is not None:
+            duration = frames / sample_rate
+            if abs(duration - expected_duration_seconds) > 0.1:
+                raise SeparationError(
+                    f"{stem}.wav duration is {duration:.3f} seconds; "
+                    f"expected approximately {expected_duration_seconds:.3f} seconds."
+                )
     return {"channels": reference[0], "sample_rate": reference[1], "frames": reference[2]}
-
 
 def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
                    python_executable: str = sys.executable) -> dict:
@@ -136,8 +136,7 @@ def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
             raise SeparationError("Separation finished without all expected stems: " + ", ".join(missing))
         validate_stem_set(
             source_stems,
-            expected_sample_rate=input_sample_rate,
-            expected_frames=input_frames,
+            expected_duration_seconds=input_frames / input_sample_rate,
         )
 
         publish_dir = staging_dir / "publish"
