@@ -72,12 +72,14 @@ void testBpm() {
     for (double expected : tempos) {
         auto audio = makeRhythm(expected, 30.0);
         const auto result = m1::detectBpm(audio, sr);
+        std::cout << "INFO: BPM expected=" << expected << " detected=" << result.bpm << " confidence=" << result.confidence << "\\n";
         check(result.valid() && std::abs(result.bpm - expected) <= expected * 0.02,
               "BPM " + std::to_string(static_cast<int>(expected)) + " within 2% (30s)");
     }
 
     auto fastAudio = makeRhythm(180.0, 120.0);
     const auto fastResult = m1::detectBpm(fastAudio, sr);
+    std::cout << "INFO: BPM expected=180 detected=" << fastResult.bpm << " confidence=" << fastResult.confidence << "\\n";
     check(fastResult.valid() && std::abs(fastResult.bpm - 180.0) <= 180.0 * 0.02,
           "BPM 180 within 2% (120s; resolves short-clip subharmonic ambiguity)");
 
@@ -110,6 +112,8 @@ void testMatchKey() {
     auto dAudio = makeScale(dMajor, 8.0);
     const auto cKey = m1::detectKey(cAudio, sr);
     const auto dKey = m1::detectKey(dAudio, sr);
+    std::cout << "INFO: key C signal=" << cKey.name() << " confidence=" << cKey.confidence << " chroma="; for (float v : cKey.chroma) std::cout << v << ","; std::cout << "\\n";
+    std::cout << "INFO: key D signal=" << dKey.name() << " confidence=" << dKey.confidence << " chroma="; for (float v : dKey.chroma) std::cout << v << ","; std::cout << "\\n";
     check(cKey.tonic >= 0, "C-major scale produces a key estimate");
     check(dKey.tonic >= 0, "D-major scale produces a key estimate");
     if (cKey.tonic >= 0 && dKey.tonic >= 0) {
