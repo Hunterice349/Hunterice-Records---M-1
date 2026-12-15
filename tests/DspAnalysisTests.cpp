@@ -109,7 +109,7 @@ void testMatchKey() {
         {g4, 0.9}, {a4, 0.5}, {b4, 0.4}
     };
     const std::vector<std::pair<double, double>> dMajor{
-        {d4, 1.0}, {e4, 0.45}, {d4 * std::pow(2.0, 4.0 / 12.0), 0.8} // F#4: four semitones above D4,
+        {d4, 1.0}, {e4, 0.45}, {d4 * std::pow(2.0, 4.0 / 12.0), 0.8}, // F#4: four semitones above D4,
         {391.995436, 0.55}, {440.0, 0.9}, {493.883301, 0.5}, {554.365262, 0.4}
     };
     auto cAudio = makeScale(cMajor, 8.0);
