@@ -104,7 +104,7 @@ void testMatchKey() {
     };
     const std::vector<std::pair<double, double>> dMajor{
         {d4, 1.0}, {e4, 0.45}, {293.664768 * std::pow(2.0, 2.0 / 12.0), 0.8},
-        {415.304698, 0.55}, {440.0, 0.9}, {493.883301, 0.5}, {554.365262, 0.4}
+        {391.995436, 0.55}, {440.0, 0.9}, {493.883301, 0.5}, {554.365262, 0.4}
     };
     auto cAudio = makeScale(cMajor, 8.0);
     auto dAudio = makeScale(dMajor, 8.0);
