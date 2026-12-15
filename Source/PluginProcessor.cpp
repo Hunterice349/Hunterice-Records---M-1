@@ -283,8 +283,16 @@ juce::String HuntericeRecordsM1AudioProcessor::getDetectedKey(int deck)const{
 }
 float HuntericeRecordsM1AudioProcessor::getPitchShift(int deck)const{return(deck==0?pitchShiftA:pitchShiftB).load();}
 
-void HuntericeRecordsM1AudioProcessor::adjustBpm(int i,double d){auto&v=i==0?bpmA:bpmB;v.store(juce::jlimit(60.0,200.0,v.load()+d));}
-void HuntericeRecordsM1AudioProcessor::setBpm(int i,double v){(i==0?bpmA:bpmB).store(juce::jlimit(60.0,200.0,v));}
+void HuntericeRecordsM1AudioProcessor::adjustBpm(int i,double d){setBpm(i,getBpm(i)+d);}
+void HuntericeRecordsM1AudioProcessor::setBpm(int i,double v){
+ auto& target=i==0?bpmA:bpmB;
+ auto& offset=i==0?seekA:seekB;
+ const double oldRatio=getPlaybackRatio(i);
+ const double sourcePosition=hostTime.load()*oldRatio+offset.load();
+ target.store(juce::jlimit(60.0,200.0,v));
+ const double newRatio=getPlaybackRatio(i);
+ offset.store(sourcePosition-hostTime.load()*newRatio);
+}
 double HuntericeRecordsM1AudioProcessor::getBpm(int i)const{return(i==0?bpmA:bpmB).load();}
 double HuntericeRecordsM1AudioProcessor::getDetectedBpm(int i)const{return(i==0?detectedBpmA:detectedBpmB).load();}
 double HuntericeRecordsM1AudioProcessor::getPlaybackRatio(int i)const noexcept{

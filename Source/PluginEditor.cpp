@@ -33,7 +33,7 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  for(int deck=0;deck<2;++deck){
   auto*screen=deck==0?&bpmA:&bpmB;
   screen->setEditable(true,false,false);
-  screen->setTooltip("Click the BPM display to type a value (60–200)");
+  screen->setTooltip("Detected tempo is analysed on import. Click to set target BPM (60–200); arrows adjust by 0.1 BPM.");
   screen->onEditorHide=[this,deck,screen]{
    auto t=screen->getText().trim().replace(",",".");
    if(t.isNotEmpty() && t.containsOnly("0123456789+-."))
@@ -205,7 +205,7 @@ void HuntericeRecordsM1AudioProcessorEditor::choose(int i){
   auto f=c.getResult();
   if(f==juce::File()) return;
   safe->proc.loadTrackAsync(i,f,[safe,name=f.getFileName()](bool ok,juce::String e){
-   if(safe)safe->statusText(ok?"LOADED: "+name:"LOAD FAILED: "+e);
+   if(safe)safe->statusText(ok?"LOADED: "+name+" | DETECTED "+juce::String(safe->proc.getDetectedBpm(i),1)+" BPM":"LOAD FAILED: "+e);
   });
  });
 }
@@ -215,6 +215,8 @@ void HuntericeRecordsM1AudioProcessorEditor::timerCallback(){
  proc.collectRetired();
  if(!bpmA.isBeingEdited())bpmA.setText(juce::String(proc.getBpm(0),1),juce::dontSendNotification);
  if(!bpmB.isBeingEdited())bpmB.setText(juce::String(proc.getBpm(1),1),juce::dontSendNotification);
+ bpmA.setTooltip("Detected: "+juce::String(proc.getDetectedBpm(0),1)+" BPM | Target: "+juce::String(proc.getBpm(0),1)+" BPM");
+ bpmB.setTooltip("Detected: "+juce::String(proc.getDetectedBpm(1),1)+" BPM | Target: "+juce::String(proc.getBpm(1),1)+" BPM");
  const auto* autoParam=proc.parameters.getRawParameterValue(selectedDeck==0?"dAutoA":"dAutoB");
  dSliders[0].setEnabled(autoParam==nullptr||autoParam->load()<0.5f);
  repaint();
