@@ -155,15 +155,23 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     auto* playHead = getPlayHead();
     if (playHead == nullptr) return;
     const auto position = playHead->getPosition();
-    if (!position || !position->getIsPlaying()) {
+    if (!position) return;
+    const bool transportPlaying = position->getIsPlaying();
+    const bool scratchRequested = scratchActiveA.load(std::memory_order_relaxed) ||
+                                  scratchActiveB.load(std::memory_order_relaxed);
+    if (!transportPlaying && !scratchRequested) {
         fallbackTime = 0.0;
         hostTime.store(0.0);
         return;
     }
 
-    const double transportTime = position->getTimeInSeconds().orFallback(fallbackTime);
-    fallbackTime = transportTime + static_cast<double>(out.getNumSamples()) / rate;
-    hostTime.store(transportTime);
+    const double transportTime = transportPlaying
+        ? position->getTimeInSeconds().orFallback(fallbackTime)
+        : hostTime.load(std::memory_order_relaxed);
+    if (transportPlaying) {
+        fallbackTime = transportTime + static_cast<double>(out.getNumSamples()) / rate;
+        hostTime.store(transportTime);
+    }
     const auto trackA = std::atomic_load(&a);
     const auto trackB = std::atomic_load(&b);
     if (!trackA && !trackB) return;
