@@ -21,7 +21,7 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   mixB(image(M1Assets::KnobMixB_png,M1Assets::KnobMixB_pngSize)),
   panB(image(M1Assets::KnobPanB_png,M1Assets::KnobPanB_pngSize)),
   waveA(p,0),waveB(p,1){
- setSize(1376,768);setResizable(true,true);setResizeLimits(1032,576,2064,1152);getConstrainer()->setFixedAspectRatio(W/H);
+ setSize(1032,576);setResizable(true,true);setResizeLimits(688,384,2064,1152);getConstrainer()->setFixedAspectRatio(W/H);
  panA.setRange(-1,1,.001);panB.setRange(-1,1,.001);
  for(auto*c:std::array<juce::Component*,8>{&color,&scratch,&mixA,&panA,&mixB,&panB,&waveA,&waveB})addAndMakeVisible(c);
  for(auto*b:std::array<juce::TextButton*,8>{&dButtonA,&dButtonB,&downA,&upA,&downB,&upB,&mkA,&mkB}){style(*b);addAndMakeVisible(b);}
@@ -117,9 +117,14 @@ void HuntericeRecordsM1AudioProcessorEditor::paint(juce::Graphics&g){
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::resized(){
- const float sx=getWidth()/W,sy=getHeight()/H;
+ // A single uniform scale is used for every element. The editor constrainer
+ // preserves the chassis aspect ratio, so artwork and hit areas never distort.
+ const float s=juce::jmin(getWidth()/W,getHeight()/H);
+ const int ox=(getWidth()-juce::roundToInt(W*s))/2;
+ const int oy=(getHeight()-juce::roundToInt(H*s))/2;
  auto b=[&](juce::Component&c,float x,float y,float w,float h){
-  c.setBounds(juce::roundToInt(x*sx),juce::roundToInt(y*sy),juce::roundToInt(w*sx),juce::roundToInt(h*sy));
+  c.setBounds(ox+juce::roundToInt(x*s),oy+juce::roundToInt(y*s),
+              juce::jmax(1,juce::roundToInt(w*s)),juce::jmax(1,juce::roundToInt(h*s)));
  };
  b(color,385,94,104,104);b(scratch,881,94,104,104);
  b(waveA,190,286,465,171);b(waveB,720,286,465,171);
@@ -128,9 +133,32 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
  b(mixA,193,615,86,86);b(panA,397,615,86,86);b(mixB,842,615,86,86);b(panB,1048,615,86,86);
  b(du,620,526,142,142);b(status,470,732,440,20);
  b(dPanel,430,155,516,420);
- dTitle.setBounds(18,12,430,34);dClose.setBounds(466,10,34,32);
- dEnableToggle.setBounds(20,54,180,28);dAutoToggle.setBounds(220,54,180,28);
- for(int i=0;i<7;++i){const int y=99+i*43;dLabels[size_t(i)].setBounds(22,y,142,27);dSliders[size_t(i)].setBounds(166,y,326,29);}
+
+ // Scale typography and the D-rack's internal layout with the chassis too.
+ const float fs=juce::jmax(8.0f,11.0f*s);
+ dButtonA.setFont(juce::Font(14.0f*s,juce::Font::bold));
+ dButtonB.setFont(juce::Font(14.0f*s,juce::Font::bold));
+ downA.setFont(juce::Font(13.0f*s));upA.setFont(juce::Font(13.0f*s));
+ downB.setFont(juce::Font(13.0f*s));upB.setFont(juce::Font(13.0f*s));
+ mkA.setFont(juce::Font(13.0f*s,juce::Font::bold));
+ mkB.setFont(juce::Font(13.0f*s,juce::Font::bold));
+ bpmA.setFont(juce::Font(20.0f*s,juce::Font::bold));
+ bpmB.setFont(juce::Font(20.0f*s,juce::Font::bold));
+ status.setFont(juce::Font(fs));
+ dTitle.setBounds(juce::roundToInt(18*s),juce::roundToInt(12*s),juce::roundToInt(430*s),juce::roundToInt(34*s));
+ dClose.setBounds(juce::roundToInt(466*s),juce::roundToInt(10*s),juce::roundToInt(34*s),juce::roundToInt(32*s));
+ dClose.setFont(juce::Font(18.0f*s,juce::Font::bold));
+ dEnableToggle.setBounds(juce::roundToInt(20*s),juce::roundToInt(54*s),juce::roundToInt(180*s),juce::roundToInt(28*s));
+ dAutoToggle.setBounds(juce::roundToInt(220*s),juce::roundToInt(54*s),juce::roundToInt(180*s),juce::roundToInt(28*s));
+ dEnableToggle.setFont(juce::Font(fs,juce::Font::bold));
+ dAutoToggle.setFont(juce::Font(fs,juce::Font::bold));
+ for(int i=0;i<7;++i){
+  const int y=99+i*43;
+  dLabels[size_t(i)].setBounds(juce::roundToInt(22*s),juce::roundToInt(y*s),juce::roundToInt(142*s),juce::roundToInt(27*s));
+  dLabels[size_t(i)].setFont(juce::Font(fs,juce::Font::bold));
+  dSliders[size_t(i)].setBounds(juce::roundToInt(166*s),juce::roundToInt(y*s),juce::roundToInt(326*s),juce::roundToInt(29*s));
+  dSliders[size_t(i)].setTextBoxStyle(juce::Slider::TextBoxRight,false,juce::jmax(40,juce::roundToInt(64*s)),juce::jmax(16,juce::roundToInt(22*s)));
+ }
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::bindDPanel(int deck){
