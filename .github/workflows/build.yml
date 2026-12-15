@@ -21,6 +21,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Restore supplied artwork archive from main
+        run: |
+          git fetch origin main --depth=1
+          git restore --source=FETCH_HEAD -- "Hunterice Records - M-1.rar"
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: |
