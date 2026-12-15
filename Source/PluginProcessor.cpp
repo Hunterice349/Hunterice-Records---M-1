@@ -26,8 +26,8 @@ private:
 
 class M1StemImport final : public juce::ThreadPoolJob {
 public:
- M1StemImport(HuntericeRecordsM1AudioProcessor& p,int deck,juce::File folder,juce::String sourcePath,std::function<void(bool,juce::String)> cb)
-  :ThreadPoolJob("M-1 load separated stems"),owner(p),index(deck),directory(std::move(folder)),expectedSourcePath(std::move(sourcePath)),done(std::move(cb)){}
+ M1StemImport(HuntericeRecordsM1AudioProcessor& p,int deck,juce::File folder,std::shared_ptr<const HuntericeRecordsM1AudioProcessor::Track> source,std::function<void(bool,juce::String)> cb)
+  :ThreadPoolJob("M-1 load separated stems"),owner(p),index(deck),directory(std::move(folder)),expectedSource(std::move(source)),done(std::move(cb)){}
  JobStatus runJob() override {
   static const char* names[]={"drums","bass","other","vocals"};
   auto set=std::make_shared<HuntericeRecordsM1AudioProcessor::StemSet>();
