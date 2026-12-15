@@ -160,10 +160,13 @@ void testPitchShifterScratchTransition() {
     shifter.setSemitones(7.0f);
     shifter.process(shifted, shifted.getNumSamples());
     double energy = 0.0;
+    bool finiteOutput = true;
     for (int i = 0; i < shifted.getNumSamples(); ++i) {
-        energy += static_cast<double>(shifted.getSample(0, i)) * shifted.getSample(0, i);
-        check(std::isfinite(shifted.getSample(0, i)), "Pitch shifter transition output remains finite");
+        const float sample = shifted.getSample(0, i);
+        energy += static_cast<double>(sample) * sample;
+        finiteOutput = finiteOutput && std::isfinite(sample);
     }
+    check(finiteOutput, "Pitch shifter transition output remains finite");
     check(energy > 0.01, "Pitch shifter resumes from recent unity-bypass audio instead of stale silence");
 }
 
