@@ -31,14 +31,15 @@ python tools/du/m1_du.py \
   --model-dir "/path/to/local/demucs-models"
 ```
 
-Successful output contains:
-- `source_drums.wav`
-- `source_bass.wav`
-- `source_other.wav`
-- `source_vocals.wav`
-- `source_m1_du.json`
+Successful output is published atomically in a new `<output>/<input-name>/` folder:
+- `drums.wav`
+- `bass.wav`
+- `other.wav`
+- `vocals.wav`
+- `manifest.json`
 
-All four files are checked before they are promoted into the output directory.
-A failed run never replaces the source WAV. The plugin-side worker, progress,
-cancellation, audition and export controls are the next integration stage;
-this helper by itself is not yet a completed in-plugin DU feature.
+All four files are checked before publication. Existing result folders are never
+overwritten. A failed run leaves the source WAV and any previous result folder
+untouched. The plugin-side worker, progress, cancellation, audition and export
+controls are the next integration stage; this helper by itself is not yet a
+completed in-plugin DU feature.
