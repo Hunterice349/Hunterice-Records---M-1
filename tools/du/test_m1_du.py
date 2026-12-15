@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+import subprocess
 import wave
 from pathlib import Path
 from unittest.mock import patch
@@ -115,7 +116,7 @@ class DUValidationTests(unittest.TestCase):
                     self.communicate_calls += 1
                     if self.communicate_calls == 1:
                         cancel.write_text("cancel", encoding="utf-8")
-                        raise __import__("subprocess").TimeoutExpired("demucs", timeout)
+                        raise subprocess.TimeoutExpired("demucs", timeout)
                     self.returncode = -9
                     return "", ""
 
@@ -123,10 +124,10 @@ class DUValidationTests(unittest.TestCase):
                     return self.returncode
 
             process = RunningDemucsProcess()
-            with patch("m1_du.subprocess.Popen", return_value=process), \\
-                 patch("m1_du.terminate_process_tree") as terminate:
-                with self.assertRaisesRegex(SeparationCancelled, "process tree stopped"):
-                    run_separation(source, output, model, cancel_file=cancel)
+            with patch("m1_du.subprocess.Popen", return_value=process):
+                with patch("m1_du.terminate_process_tree") as terminate:
+                    with self.assertRaisesRegex(SeparationCancelled, "process tree stopped"):
+                        run_separation(source, output, model, cancel_file=cancel)
 
             terminate.assert_called_once_with(process)
             self.assertFalse((output / "song").exists())
