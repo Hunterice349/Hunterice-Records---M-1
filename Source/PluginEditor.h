@@ -13,7 +13,10 @@ private:
  public:
   explicit Dial(juce::Image i):image(std::move(i)){setSliderStyle(RotaryHorizontalVerticalDrag);setTextBoxStyle(NoTextBox,false,0,0);setRange(0,1,.001);}
   void paint(juce::Graphics&)override;
- private:juce::Image image;
+  void mouseDoubleClick(const juce::MouseEvent&)override;
+ private:
+  juce::Image image;
+  juce::Label valueEditor;
  };
  class Wave:public juce::Component{
  public:
