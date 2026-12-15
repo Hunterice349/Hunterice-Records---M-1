@@ -34,6 +34,8 @@ private:
   Wave(HuntericeRecordsM1AudioProcessor&p,int i):proc(p),index(i){}
   void paint(juce::Graphics&)override;
   void mouseDown(const juce::MouseEvent&)override;
+  void mouseDrag(const juce::MouseEvent&)override;
+  void mouseUp(const juce::MouseEvent&)override;
   bool isInterestedInFileDrag(const juce::StringArray& files) override;
   void fileDragEnter(const juce::StringArray&,int,int) override;
   void fileDragExit(const juce::StringArray&) override;
@@ -41,7 +43,8 @@ private:
   void setOnEmptyClick(std::function<void()> cb){onEmptyClick=std::move(cb);}
   void setOnFileDrop(std::function<void(const juce::File&)> cb){onFileDrop=std::move(cb);}
  private:
-  HuntericeRecordsM1AudioProcessor&proc;int index;bool dragHover=false;
+  HuntericeRecordsM1AudioProcessor&proc;int index;bool dragHover=false,scrubbing=false;
+  double lastScrubSeconds=0.0,lastScrubTimeMs=0.0;
   std::function<void()>onEmptyClick;
   std::function<void(const juce::File&)>onFileDrop;
  };
