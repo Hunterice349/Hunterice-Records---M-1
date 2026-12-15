@@ -460,6 +460,8 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
   tr->peaks[p]=v;
  }
  auto old=i==0?std::atomic_exchange(&a,tr):std::atomic_exchange(&b,tr);
+ if(i==0)std::atomic_store(&stemsA,std::shared_ptr<const StemSet>{});
+ else std::atomic_store(&stemsB,std::shared_ptr<const StemSet>{});
  if(old){std::lock_guard<std::mutex>l(retiredMutex);retired.push_back(std::move(old));}
  const auto bpmResult=m1::detectBpm(tr->audio,tr->rate);
  const double detected=bpmResult.valid()?bpmResult.bpm:120.0;
