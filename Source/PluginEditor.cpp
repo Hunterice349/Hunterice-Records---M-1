@@ -164,7 +164,32 @@ void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
 void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseDown(const juce::MouseEvent&e){
  auto t=proc.getTrack(index);
  if(!t){if(onEmptyClick)onEmptyClick();return;}
- if(getWidth()>0)proc.seek(index,e.position.x/getWidth()*t->audio.getNumSamples()/t->rate);
+ if(!e.mods.isLeftButtonDown()||getWidth()<=0)return;
+ const double duration=static_cast<double>(t->audio.getNumSamples())/t->rate;
+ const double target=juce::jlimit(0.0,duration,e.position.x/getWidth()*duration);
+ const double playhead=proc.position(index);
+ const float playheadX=static_cast<float>(playhead/duration)*getWidth();
+ if(std::abs(e.position.x-playheadX)<=14.0f){
+  scrubbing=true;lastScrubSeconds=playhead;lastScrubTimeMs=juce::Time::getMillisecondCounterHiRes();
+  proc.beginScratch(index,playhead);
+ }else{
+  proc.seek(index,target);
+ }
+ repaint();
+}
+void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseDrag(const juce::MouseEvent&e){
+ if(!scrubbing)return;
+ auto t=proc.getTrack(index);if(!t||getWidth()<=0)return;
+ const double duration=static_cast<double>(t->audio.getNumSamples())/t->rate;
+ const double target=juce::jlimit(0.0,juce::jmax(0.0,duration-1.0/t->rate),e.position.x/getWidth()*duration);
+ const double now=juce::Time::getMillisecondCounterHiRes();
+ const double dt=juce::jmax(0.001,(now-lastScrubTimeMs)*0.001);
+ const double velocity=(target-lastScrubSeconds)/dt;
+ proc.updateScratch(index,target,velocity);
+ lastScrubSeconds=target;lastScrubTimeMs=now;repaint();
+}
+void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseUp(const juce::MouseEvent&){
+ if(scrubbing){proc.endScratch(index);scrubbing=false;repaint();}
 }
 bool HuntericeRecordsM1AudioProcessorEditor::Wave::isInterestedInFileDrag(const juce::StringArray&files){
  for(const auto&path:files){const juce::File f(path);if(f.existsAsFile()&&f.hasFileExtension("wav;mp3;flac;aif;aiff;ogg;m4a"))return true;}
