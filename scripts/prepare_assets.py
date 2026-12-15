@@ -152,6 +152,10 @@ def main():
         root = Path(temporary)
         extract(archive, root)
 
+        print("Available M-1 artwork images:")
+        for artwork in sorted(image_files(root), key=lambda path: str(path).casefold()):
+            print(f"  {artwork.relative_to(root)}")
+
         case = find_case(root)
         save_rgb_case(case, output / "Case.jpg")
 
