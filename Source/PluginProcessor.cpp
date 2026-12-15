@@ -217,8 +217,17 @@ HuntericeRecordsM1AudioProcessor::HuntericeRecordsM1AudioProcessor()
   panParams[static_cast<size_t>(deck)]=cache("pan"+suffix);
  }
  colorParam=cache("color");
+ callbackGate=std::make_shared<CallbackGate>();
+ callbackGate->owner=this;
 }
-HuntericeRecordsM1AudioProcessor::~HuntericeRecordsM1AudioProcessor(){duJobs.removeAllJobs(true,-1);imports.removeAllJobs(true,-1);}
+HuntericeRecordsM1AudioProcessor::~HuntericeRecordsM1AudioProcessor(){
+ duJobs.removeAllJobs(true,-1);
+ imports.removeAllJobs(true,-1);
+ // Jobs can finish before their MessageManager callbacks are dispatched.
+ // Invalidate the gate only after workers have stopped, so queued callbacks
+ // cannot dereference this processor after destruction.
+ if(callbackGate){std::lock_guard<std::mutex> lock(callbackGate->mutex);callbackGate->owner=nullptr;}
+}
 
 juce::AudioProcessorValueTreeState::ParameterLayout HuntericeRecordsM1AudioProcessor::makeParameters(){
  using P=juce::AudioParameterFloat;
@@ -671,15 +680,21 @@ void HuntericeRecordsM1AudioProcessor::getStateInformation(juce::MemoryBlock&d){
 }
 void HuntericeRecordsM1AudioProcessor::restorePath(int i,juce::String p,double targetBpm,juce::String stemPath){
  if(p.isNotEmpty()){
-  loadTrackAsync(i,juce::File(p),[this,i,p,targetBpm,stemPath](bool ok,juce::String){
-   if(!ok)return;
+  const auto gate=callbackGate;
+  loadTrackAsync(i,juce::File(p),[gate,i,p,targetBpm,stemPath](bool ok,juce::String){
+   if(!ok||!gate)return;
+   // A worker may post this callback just before processor teardown. The
+   // shared gate serialises callback access with destructor invalidation.
+   std::lock_guard<std::mutex> lock(gate->mutex);
+   auto* processor=gate->owner;
+   if(!processor)return;
    // State restoration is asynchronous. A user may load a different track
    // before this callback is dispatched; never apply the saved BPM or stems
    // to that replacement deck.
-   const auto restoredTrack=getTrack(i);
+   const auto restoredTrack=processor->getTrack(i);
    if(!restoredTrack||restoredTrack->path!=p)return;
-   if(targetBpm>=60.0)setBpm(i,targetBpm);
-   if(stemPath.isNotEmpty())loadStemSetAsync(i,juce::File(stemPath),{});
+   if(targetBpm>=60.0)processor->setBpm(i,targetBpm);
+   if(stemPath.isNotEmpty())processor->loadStemSetAsync(i,juce::File(stemPath),{});
   });
  }
 }
