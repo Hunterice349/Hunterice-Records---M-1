@@ -176,12 +176,25 @@ def main() -> int:
                         help="Directory containing the local htdemucs checkpoint")
     parser.add_argument("--python", default=sys.executable,
                         help="Python executable with Demucs installed")
+    parser.add_argument("--log-file", type=Path,
+                        help="Optional file for concise failure diagnostics")
     args = parser.parse_args()
     try:
         manifest = run_separation(args.input, args.output, args.model_dir, args.python)
     except SeparationError as exc:
-        print(f"M1-DU-ERROR: {exc}", file=sys.stderr)
+        message = f"M1-DU-ERROR: {exc}"
+        if args.log_file is not None:
+            try:
+                args.log_file.write_text(message, encoding="utf-8")
+            except OSError:
+                pass
+        print(message, file=sys.stderr)
         return 2
+    if args.log_file is not None:
+        try:
+            args.log_file.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        except OSError:
+            pass
     print(json.dumps(manifest, indent=2))
     return 0
 
