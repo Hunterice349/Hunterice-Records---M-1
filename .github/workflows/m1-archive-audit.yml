@@ -21,7 +21,16 @@ jobs:
         run: |
           test -s "Hunterice Records - M-1.rar"
           mkdir extracted
+          set +e
           7z x "Hunterice Records - M-1.rar" -oextracted -y
+          extract_status=$?
+          set -e
+          echo "7-Zip extraction exit code: $extract_status"
+          if [ "$extract_status" -gt 1 ]; then
+            echo "7-Zip reported a fatal extraction error."
+            exit "$extract_status"
+          fi
+          test -n "$(find extracted -type f -print -quit)"
           python - <<'PY'
           from pathlib import Path
           from PIL import Image, ImageOps, ImageDraw
