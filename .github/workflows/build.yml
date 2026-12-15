@@ -15,7 +15,6 @@ jobs:
         include:
           - os: windows-latest
           - os: ubuntu-22.04
-          - os: macos-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -36,12 +35,9 @@ jobs:
           python -m pip install --upgrade pip Pillow
           python scripts/prepare_assets.py
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DM1_BUILD_AU=ON
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DM1_BUILD_AU=OFF
       - name: Build VST3
         run: cmake --build build --config Release --target HuntericeRecordsM1_VST3 --parallel 2
-      - name: Build AU
-        if: runner.os == 'macOS'
-        run: cmake --build build --config Release --target HuntericeRecordsM1_AU --parallel 2
       - name: Collect bundles
         shell: bash
         run: |
