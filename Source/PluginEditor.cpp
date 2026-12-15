@@ -30,6 +30,16 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  for(auto*l:std::array<juce::Label*,3>{&bpmA,&bpmB,&status}){
   l->setJustificationType(juce::Justification::centred);l->setColour(juce::Label::textColourId,juce::Colours::white);addAndMakeVisible(l);
  }
+ for(int deck=0;deck<2;++deck){
+  auto&screen=deck==0?bpmA:bpmB;
+  screen.setEditable(true,false,false);
+  screen.setTooltip("Click the BPM display to type a value (60–200)");
+  screen.onTextChange=[this,deck,&screen]{
+   auto t=screen.getText().trim().replace(",",".");
+   if(t.isNotEmpty())proc.setBpm(deck,t.getDoubleValue());
+   screen.setText(juce::String(proc.getBpm(deck),1),juce::dontSendNotification);
+  };
+ }
  bpmA.setColour(juce::Label::textColourId,juce::Colour(0xff65d9ff));bpmB.setColour(juce::Label::textColourId,juce::Colour(0xff65d9ff));
  const char*ids[]={"color","scratch","mixA","panA","mixB","panB"};
  juce::Slider*sl[]={&color,&scratch,&mixA,&panA,&mixB,&panB};
@@ -76,6 +86,12 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics&g){
  auto t=juce::AffineTransform::translation(-image.getWidth()*.5f,-image.getHeight()*.5f)
   .scaled(s,s).rotated(a).translated(getWidth()*.5f,getHeight()*.5f);
  g.drawImageTransformed(image,t,false);
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::MouseEvent&){
+ valueEditor.setText(juce::String(getValue(),3),juce::dontSendNotification);
+ valueEditor.setBounds(getLocalBounds().withSizeKeepingCentre(76,24));
+ valueEditor.setVisible(true);valueEditor.toFront(true);valueEditor.showEditor();
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
@@ -192,6 +208,8 @@ void HuntericeRecordsM1AudioProcessorEditor::choose(int i){
 
 void HuntericeRecordsM1AudioProcessorEditor::statusText(juce::String s){status.setText(s,juce::dontSendNotification);}
 void HuntericeRecordsM1AudioProcessorEditor::timerCallback(){
- proc.collectRetired();bpmA.setText(juce::String(proc.getBpm(0),1),juce::dontSendNotification);
- bpmB.setText(juce::String(proc.getBpm(1),1),juce::dontSendNotification);repaint();
+ proc.collectRetired();
+ if(!bpmA.isBeingEdited())bpmA.setText(juce::String(proc.getBpm(0),1),juce::dontSendNotification);
+ if(!bpmB.isBeingEdited())bpmB.setText(juce::String(proc.getBpm(1),1),juce::dontSendNotification);
+ repaint();
 }
