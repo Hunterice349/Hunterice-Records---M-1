@@ -38,7 +38,7 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  }
  for(int deck=0;deck<2;++deck){
   auto*screen=deck==0?&bpmA:&bpmB;
-  screen->setEditable(true,false,false);
+  screen->setEditable(true,true,false);
   screen->setTooltip("Detected tempo is analysed on import. Click to set target BPM (30–300); each deck is independent. Arrows adjust by 0.1 BPM.");
   screen->onEditorHide=[this,deck,screen]{
    auto t=screen->getText().trim().replace(",",".");
