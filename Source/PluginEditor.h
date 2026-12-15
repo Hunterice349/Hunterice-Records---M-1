@@ -9,6 +9,25 @@ public:
  void paint(juce::Graphics&)override;
  void resized()override;
 private:
+ class AnimatedTextButton final:public juce::TextButton,private juce::Timer{
+ public:
+  using juce::TextButton::TextButton;
+  void mouseDown(const juce::MouseEvent& e)override{
+   juce::TextButton::mouseDown(e);targetDepth=1.0f;startTimerHz(60);
+  }
+  void mouseUp(const juce::MouseEvent& e)override{
+   juce::TextButton::mouseUp(e);targetDepth=0.0f;startTimerHz(60);
+  }
+ private:
+  void timerCallback()override{
+   const float delta=targetDepth-pressDepth;
+   pressDepth+=delta*0.36f;
+   if(std::abs(delta)<0.012f){pressDepth=targetDepth;stopTimer();}
+   getProperties().set("m1PressDepth",pressDepth);
+   repaint();
+  }
+  float pressDepth=0.0f,targetDepth=0.0f;
+ };
  class Dial:public juce::Slider{
  public:
   explicit Dial(juce::Image i):image(std::move(i)){
@@ -71,13 +90,13 @@ private:
   void drawButtonBackground(juce::Graphics&,juce::Button&,const juce::Colour&,bool,bool) override;
  };
  M1ButtonLookAndFeel buttonLookAndFeel;
- juce::TextButton dButtonA{"D"},dButtonB{"D"},downA{"◀"},upA{"▶"},downB{"◀"},upB{"▶"},mkA{"MK"},mkB{"MK"};
+ AnimatedTextButton dButtonA{"D"},dButtonB{"D"},downA{"◀"},upA{"▶"},downB{"◀"},upB{"▶"},mkA{"MK"},mkB{"MK"};
  juce::ImageButton du;
  juce::Label bpmA,bpmB,status;
  RackPanel dPanel;
  juce::Label dTitle;
  juce::ToggleButton dEnableToggle{"PROCESSING ON"},dAutoToggle{"AUTO MODE"};
- juce::TextButton dClose{"×"};
+ AnimatedTextButton dClose{"×"};
  std::array<juce::Slider,7>dSliders;
  std::array<juce::Label,7>dLabels;
  std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>,7>dAttachments;
