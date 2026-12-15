@@ -59,16 +59,30 @@ def terminate_process_tree(process: subprocess.Popen) -> None:
                 process.terminate()
             except OSError:
                 pass
+        # Give cooperative children a brief grace period, then kill any
+        # remaining members of the process group even if its leader exited.
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            try:
+                os.killpg(process.pid, 0)
+            except ProcessLookupError:
+                break
+            except OSError:
+                break
+            time.sleep(0.05)
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        except OSError:
+            try:
+                process.kill()
+            except OSError:
+                pass
         try:
             process.wait(timeout=2)
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except (ProcessLookupError, OSError):
-                try:
-                    process.kill()
-                except OSError:
-                    pass
+            pass
 
 
 def validate_wav(path: Path) -> tuple[int, int, int]:
