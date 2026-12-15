@@ -44,8 +44,10 @@ jobs:
           python scripts/prepare_assets.py
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DM1_BUILD_AU=OFF
-      - name: Build VST3
-        run: cmake --build build --config Release --target HuntericeRecordsM1_VST3 --parallel 2
+      - name: Build VST3 and DSP tests
+        run: cmake --build build --config Release --target HuntericeRecordsM1_VST3 M1DspTests --parallel 2
+      - name: Run deterministic DSP tests
+        run: ctest --test-dir build -C Release --output-on-failure
       - name: Collect bundles
         shell: bash
         run: |
