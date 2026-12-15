@@ -41,3 +41,17 @@ if(MSVC)
 else()
   target_compile_options(HuntericeRecordsM1 PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+# Deterministic offline tests for the analysis and pitch-processing DSP.
+juce_add_console_app(M1DspTests PRODUCT_NAME "M-1 DSP Tests")
+juce_generate_juce_header(M1DspTests)
+target_sources(M1DspTests PRIVATE
+  tests/DspAnalysisTests.cpp
+  Source/BpmEngine.cpp Source/BpmEngine.h
+  Source/MatchKey.cpp Source/MatchKey.h)
+target_compile_definitions(M1DspTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_REPORT_APP_USAGE=0)
+target_link_libraries(M1DspTests PRIVATE
+  juce::juce_audio_basics juce::juce_dsp
+  juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+enable_testing()
+add_test(NAME M1DspTests COMMAND M1DspTests)
