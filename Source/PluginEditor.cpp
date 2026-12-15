@@ -25,7 +25,10 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  setSize(savedSize.x,savedSize.y);setResizable(true,true);setResizeLimits(688,384,2064,1152);getConstrainer()->setFixedAspectRatio(W/H);
  panA.setRange(-1,1,.001);panB.setRange(-1,1,.001);
  for(auto*c:std::array<juce::Component*,8>{&color,&scratch,&mixA,&panA,&mixB,&panB,&waveA,&waveB})addAndMakeVisible(c);
- for(auto*b:std::array<juce::TextButton*,8>{&dButtonA,&dButtonB,&downA,&upA,&downB,&upB,&mkA,&mkB}){style(*b);addAndMakeVisible(b);}
+ for(auto*b:std::array<juce::TextButton*,8>{&dButtonA,&dButtonB,&downA,&upA,&downB,&upB,&mkA,&mkB}){
+  style(*b);b->setLookAndFeel(&buttonLookAndFeel);addAndMakeVisible(b);
+ }
+ dClose.setLookAndFeel(&buttonLookAndFeel);
  dButtonA.setTooltip("Open Deck A processing rack");dButtonB.setTooltip("Open Deck B processing rack");
  du.setImages(false,true,true,duArt,1,juce::Colours::transparentBlack,duArt,.9f,juce::Colours::transparentBlack,duArt,.8f,juce::Colours::transparentBlack);addAndMakeVisible(du);
  for(auto*l:std::array<juce::Label*,3>{&bpmA,&bpmB,&status}){
@@ -72,6 +75,8 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  }
  dButtonA.onClick=[this]{showDPanel(0);};dButtonB.onClick=[this]{showDPanel(1);};
  waveA.setOnEmptyClick([this]{choose(0);});waveB.setOnEmptyClick([this]{choose(1);});
+ waveA.setOnFileDrop([this](const juce::File&f){loadDroppedFile(0,f);});
+ waveB.setOnFileDrop([this](const juce::File&f){loadDroppedFile(1,f);});
  downA.onClick=[this]{proc.adjustBpm(0,-.1);};upA.onClick=[this]{proc.adjustBpm(0,.1);};
  downB.onClick=[this]{proc.adjustBpm(1,-.1);};upB.onClick=[this]{proc.adjustBpm(1,.1);};
  mkA.setTooltip("Analyse both decks and match Deck A pitch to Deck B key");
@@ -90,6 +95,19 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  statusText("M-1 READY — click a deck screen to load audio.");startTimerHz(24);
 }
 
+void HuntericeRecordsM1AudioProcessorEditor::M1ButtonLookAndFeel::drawButtonBackground(
+ juce::Graphics&g,juce::Button&button,const juce::Colour&,bool hovered,bool down){
+ const float width=static_cast<float>(button.getWidth()),height=static_cast<float>(button.getHeight());
+ auto face=juce::Rectangle<float>(2.0f,2.0f,width-4.0f,height-5.0f);
+ const float pressOffset=down?2.0f:0.0f;
+ g.setColour(juce::Colour(0xa9000000));g.fillRoundedRectangle(face.translated(0.0f,3.0f),7.0f);
+ auto raised=face.translated(0.0f,pressOffset);
+ juce::ColourGradient gradient(down?juce::Colour(0xff101820):juce::Colour(0xff293944),0.0f,0.0f,
+                               down?juce::Colour(0xff0a1117):juce::Colour(0xff18252d),0.0f,height,false);
+ g.setGradientFill(gradient);g.fillRoundedRectangle(raised,7.0f);
+ g.setColour(hovered?juce::Colour(0xff79dfff):juce::Colour(0xff536c79));
+ g.drawRoundedRectangle(raised.reduced(0.5f),7.0f,down?1.5f:1.0f);
+}
 void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics&g){
  if(!image.isValid())return;
  const float v=float((getValue()-getMinimum())/juce::jmax(.0001,getMaximum()-getMinimum()));
@@ -113,23 +131,51 @@ void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
  if(!t||t->peaks.empty()){
   g.setColour(juce::Colours::silver);
   g.drawFittedText(index==0?"LOAD TRACK A":"LOAD TRACK B",getLocalBounds(),juce::Justification::centred,1);
-  return;
+ }else{
+  float h=index==0?.57f:.78f;
+  h=std::fmod(h+proc.parameters.getRawParameterValue("color")->load()*.4f,1.0f);
+  g.setColour(juce::Colour::fromHSV(h,.9f,1,1));
+  const float cy=r.getCentreY(),hh=r.getHeight()*.43f;juce::Path p;
+  for(size_t i=0;i<t->peaks.size();++i){
+   const float x=r.getX()+r.getWidth()*static_cast<float>(i)/static_cast<float>(juce::jmax<size_t>(1,t->peaks.size()-1));
+   const float y=t->peaks[i]*hh;
+   p.startNewSubPath(x,cy-y);p.lineTo(x,cy+y);
+  }
+  g.strokePath(p,juce::PathStrokeType(1.2f));
+  const double duration=static_cast<double>(t->audio.getNumSamples())/t->rate;
+  if(duration>0.0){
+   const float fraction=static_cast<float>(juce::jlimit(0.0,1.0,proc.position(index)/duration));
+   const float x=r.getX()+fraction*r.getWidth();
+   g.setColour(juce::Colour(0xff58dfff).withAlpha(.22f));
+   g.fillRect(x-3.0f,r.getY()+2.0f,6.0f,r.getHeight()-4.0f);
+   g.setColour(juce::Colour(0xffb9f4ff));
+   g.drawVerticalLine(juce::roundToInt(x),r.getY()+1.0f,r.getBottom()-1.0f);
+   juce::Path marker;marker.startNewSubPath(x-5.0f,r.getY()+1.0f);
+   marker.lineTo(x+5.0f,r.getY()+1.0f);marker.lineTo(x,r.getY()+9.0f);marker.closeSubPath();
+   g.fillPath(marker);
+  }
  }
- float h=index==0?.57f:.78f;
- h=std::fmod(h+proc.parameters.getRawParameterValue("color")->load()*.4f,1.0f);
- g.setColour(juce::Colour::fromHSV(h,.9f,1,1));
- const float cy=r.getCentreY(),hh=r.getHeight()*.43f;juce::Path p;
- for(size_t i=0;i<t->peaks.size();++i){
-  const float x=r.getX()+r.getWidth()*i/(t->peaks.size()-1),y=t->peaks[i]*hh;
-  p.startNewSubPath(x,cy-y);p.lineTo(x,cy+y);
+ if(dragHover){
+  g.setColour(juce::Colour(0xff62d9ff).withAlpha(.16f));g.fillRoundedRectangle(r.reduced(2.0f),7.0f);
+  g.setColour(juce::Colour(0xff8be7ff));g.drawRoundedRectangle(r.reduced(2.0f),7.0f,2.0f);
+  g.drawFittedText("DROP AUDIO TO LOAD",getLocalBounds(),juce::Justification::centred,1);
  }
- g.strokePath(p,juce::PathStrokeType(1.2f));
 }
-
 void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseDown(const juce::MouseEvent&e){
  auto t=proc.getTrack(index);
  if(!t){if(onEmptyClick)onEmptyClick();return;}
  if(getWidth()>0)proc.seek(index,e.position.x/getWidth()*t->audio.getNumSamples()/t->rate);
+}
+bool HuntericeRecordsM1AudioProcessorEditor::Wave::isInterestedInFileDrag(const juce::StringArray&files){
+ for(const auto&path:files){const juce::File f(path);if(f.existsAsFile()&&f.hasFileExtension("wav;mp3;flac;aif;aiff;ogg;m4a"))return true;}
+ return false;
+}
+void HuntericeRecordsM1AudioProcessorEditor::Wave::fileDragEnter(const juce::StringArray&,int,int){dragHover=true;repaint();}
+void HuntericeRecordsM1AudioProcessorEditor::Wave::fileDragExit(const juce::StringArray&){dragHover=false;repaint();}
+void HuntericeRecordsM1AudioProcessorEditor::Wave::filesDropped(const juce::StringArray&files,int,int){
+ dragHover=false;
+ for(const auto&path:files){const juce::File f(path);if(f.existsAsFile()&&f.hasFileExtension("wav;mp3;flac;aif;aiff;ogg;m4a")){if(onFileDrop)onFileDrop(f);break;}}
+ repaint();
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::RackPanel::paint(juce::Graphics&g){
@@ -155,12 +201,12 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
   c.setBounds(ox+juce::roundToInt(x*s),oy+juce::roundToInt(y*s),
               juce::jmax(1,juce::roundToInt(w*s)),juce::jmax(1,juce::roundToInt(h*s)));
  };
- b(color,385,94,104,104);b(scratch,881,94,104,104);
+ b(color,379,88,116,116);b(scratch,875,88,116,116);
  b(waveA,190,286,465,171);b(waveB,720,286,465,171);
  b(dButtonA,185,525,72,64);b(bpmA,267,530,76,52);b(downA,350,528,42,58);b(upA,398,528,42,58);b(mkA,448,525,70,64);
  b(dButtonB,842,525,72,64);b(bpmB,924,530,76,52);b(downB,1007,528,42,58);b(upB,1055,528,42,58);b(mkB,1105,525,70,64);
  b(mixA,193,615,86,86);b(panA,397,615,86,86);b(mixB,842,615,86,86);b(panB,1048,615,86,86);
- b(du,620,526,142,142);b(status,470,732,440,20);
+ b(du,602,526,142,142);b(status,470,732,440,20);
  b(dPanel,430,155,516,420);
 
  // Scale typography and the D-rack's internal layout with the chassis too.
@@ -199,6 +245,14 @@ void HuntericeRecordsM1AudioProcessorEditor::showDPanel(int deck){
 
 void HuntericeRecordsM1AudioProcessorEditor::hideDPanel(){dPanel.setVisible(false);statusText("M-1 READY");}
 
+void HuntericeRecordsM1AudioProcessorEditor::loadDroppedFile(int i,const juce::File&f){
+ if(i<0||i>1||!f.existsAsFile())return;
+ statusText("IMPORTING "+f.getFileName()+" INTO DECK "+juce::String(i==0?"A":"B")+"...");
+ juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
+ proc.loadTrackAsync(i,f,[safe,i,name=f.getFileName()](bool ok,juce::String e){
+  if(safe)safe->statusText(ok?"LOADED: "+name+" | DETECTED "+juce::String(safe->proc.getDetectedBpm(i),1)+" BPM":"LOAD FAILED: "+e);
+ });
+}
 void HuntericeRecordsM1AudioProcessorEditor::choose(int i){
  chooser=std::make_unique<juce::FileChooser>("Load audio",juce::File(),"*.wav;*.mp3;*.flac;*.aif;*.aiff;*.ogg;*.m4a");
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
