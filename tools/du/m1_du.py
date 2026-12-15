@@ -59,12 +59,38 @@ def validate_model_dir(model_dir: Path) -> Path:
     return checkpoint
 
 
+def validate_stem_set(stem_dir: Path, expected_sample_rate: int | None = None,
+                      expected_frames: int | None = None) -> dict:
+    """Verify all four outputs are readable PCM WAVs with matching timelines."""
+    reference = None
+    for stem in STEMS:
+        path = stem_dir / f"{stem}.wav"
+        channels, sample_rate, frames = validate_wav(path)
+        current = (channels, sample_rate, frames)
+        if reference is None:
+            reference = current
+        elif current != reference:
+            raise SeparationError(
+                f"Stem format mismatch: {stem}.wav is {current}, expected {reference}."
+            )
+        if expected_sample_rate is not None and sample_rate != expected_sample_rate:
+            raise SeparationError(
+                f"{stem}.wav sample rate is {sample_rate} Hz; "
+                f"expected {expected_sample_rate} Hz."
+            )
+        if expected_frames is not None and frames != expected_frames:
+            raise SeparationError(
+                f"{stem}.wav contains {frames} frames; expected {expected_frames}."
+            )
+    return {"channels": reference[0], "sample_rate": reference[1], "frames": reference[2]}
+
+
 def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
                    python_executable: str = sys.executable) -> dict:
     input_wav = input_wav.resolve()
     output_dir = output_dir.resolve()
     model_dir = model_dir.resolve()
-    validate_wav(input_wav)
+    _, input_sample_rate, input_frames = validate_wav(input_wav)
     validate_model_dir(model_dir)
 
     executable = shutil.which(python_executable)
@@ -94,9 +120,12 @@ def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
         env = os.environ.copy()
         env["HF_HUB_OFFLINE"] = "1"
         env["TRANSFORMERS_OFFLINE"] = "1"
-        result = subprocess.run(
-            command, check=False, capture_output=True, text=True, env=env
-        )
+        try:
+            result = subprocess.run(
+                command, check=False, capture_output=True, text=True, env=env
+            )
+        except OSError as exc:
+            raise SeparationError(f"Could not launch offline Demucs: {exc}") from exc
         if result.returncode != 0:
             details = (result.stderr or result.stdout or "Demucs returned an error").strip()
             raise SeparationError(f"Demucs failed (exit {result.returncode}): {details[-4000:]}")
@@ -105,6 +134,11 @@ def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
         missing = [stem for stem in STEMS if not (source_stems / f"{stem}.wav").is_file()]
         if missing:
             raise SeparationError("Separation finished without all expected stems: " + ", ".join(missing))
+        validate_stem_set(
+            source_stems,
+            expected_sample_rate=input_sample_rate,
+            expected_frames=input_frames,
+        )
 
         publish_dir = staging_dir / "publish"
         publish_dir.mkdir()
