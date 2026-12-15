@@ -1,0 +1,136 @@
+#include "BpmEngine.h"
+#include "MatchKey.h"
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+constexpr double sr = 48000.0;
+int failures = 0;
+
+void check(bool condition, const std::string& message) {
+    if (!condition) {
+        ++failures;
+        std::cerr << "FAIL: " << message << "\n";
+    } else {
+        std::cout << "PASS: " << message << "\n";
+    }
+}
+
+juce::AudioBuffer<float> makeRhythm(double bpm, double seconds) {
+    const int count = static_cast<int>(sr * seconds);
+    juce::AudioBuffer<float> audio(1, count);
+    audio.clear();
+    auto* out = audio.getWritePointer(0);
+    const double beat = 60.0 / bpm;
+
+    for (int beatIndex = 0; beatIndex < static_cast<int>(seconds / beat); ++beatIndex) {
+        const int start = static_cast<int>(std::lround(beatIndex * beat * sr));
+        const double kickGain = beatIndex % 4 == 0 ? 1.0 : 0.65;
+        const int length = std::min(static_cast<int>(0.12 * sr), count - start);
+        for (int i = 0; i < length; ++i) {
+            const double t = static_cast<double>(i) / sr;
+            const double kick = kickGain * std::sin(juce::MathConstants<double>::twoPi * 55.0 * t)
+                                * std::exp(-28.0 * t);
+            const double snare = (beatIndex % 4 == 1 || beatIndex % 4 == 3)
+                ? 0.35 * std::sin(juce::MathConstants<double>::twoPi * 180.0 * t) * std::exp(-35.0 * t)
+                : 0.0;
+            out[start + i] += static_cast<float>(kick + snare);
+        }
+    }
+
+    for (double t = 0.0; t < seconds; t += beat * 0.5) {
+        const int start = static_cast<int>(std::lround(t * sr));
+        const int length = std::min(static_cast<int>(0.015 * sr), count - start);
+        for (int i = 0; i < length; ++i) {
+            const double local = static_cast<double>(i) / sr;
+            out[start + i] += static_cast<float>(0.12 * std::sin(
+                juce::MathConstants<double>::twoPi * 7000.0 * local) * std::exp(-180.0 * local));
+        }
+    }
+    return audio;
+}
+
+juce::AudioBuffer<float> makeScale(const std::vector<std::pair<double, double>>& notes,
+                                   double seconds) {
+    const int count = static_cast<int>(sr * seconds);
+    juce::AudioBuffer<float> audio(1, count);
+    auto* out = audio.getWritePointer(0);
+    for (int i = 0; i < count; ++i) {
+        const double t = static_cast<double>(i) / sr;
+        double sample = 0.0;
+        for (const auto& note : notes)
+            sample += note.second * std::sin(juce::MathConstants<double>::twoPi * note.first * t);
+        out[i] = static_cast<float>(sample / 8.0);
+    }
+    return audio;
+}
+
+void testBpm() {
+    const std::vector<double> tempos{60.0, 75.0, 90.0, 100.0, 120.0, 128.0, 140.0, 160.0, 200.0};
+    for (double expected : tempos) {
+        auto audio = makeRhythm(expected, 30.0);
+        const auto result = m1::detectBpm(audio, sr);
+        check(result.valid() && std::abs(result.bpm - expected) <= expected * 0.02,
+              "BPM " + std::to_string(static_cast<int>(expected)) + " within 2% (30s)");
+    }
+
+    auto fastAudio = makeRhythm(180.0, 120.0);
+    const auto fastResult = m1::detectBpm(fastAudio, sr);
+    check(fastResult.valid() && std::abs(fastResult.bpm - 180.0) <= 180.0 * 0.02,
+          "BPM 180 within 2% (120s; resolves short-clip subharmonic ambiguity)");
+
+    juce::AudioBuffer<float> silence(1, static_cast<int>(sr * 5.0));
+    silence.clear();
+    check(!m1::detectBpm(silence, sr).valid(), "silence rejected by BPM detector");
+
+    juce::AudioBuffer<float> tooShort(1, 128);
+    tooShort.clear();
+    check(!m1::detectBpm(tooShort, sr).valid(), "very short audio rejected by BPM detector");
+}
+
+void testMatchKey() {
+    const double c4 = 261.625565;
+    const double d4 = 293.664768;
+    const double e4 = 329.627557;
+    const double f4 = 349.228231;
+    const double g4 = 391.995436;
+    const double a4 = 440.0;
+    const double b4 = 493.883301;
+    const std::vector<std::pair<double, double>> cMajor{
+        {c4, 1.0}, {d4, 0.45}, {e4, 0.8}, {f4, 0.55},
+        {g4, 0.9}, {a4, 0.5}, {b4, 0.4}
+    };
+    const std::vector<std::pair<double, double>> dMajor{
+        {d4, 1.0}, {e4, 0.45}, {293.664768 * std::pow(2.0, 2.0 / 12.0), 0.8},
+        {415.304698, 0.55}, {440.0, 0.9}, {493.883301, 0.5}, {554.365262, 0.4}
+    };
+    auto cAudio = makeScale(cMajor, 8.0);
+    auto dAudio = makeScale(dMajor, 8.0);
+    const auto cKey = m1::detectKey(cAudio, sr);
+    const auto dKey = m1::detectKey(dAudio, sr);
+    check(cKey.tonic >= 0, "C-major scale produces a key estimate");
+    check(dKey.tonic >= 0, "D-major scale produces a key estimate");
+    if (cKey.tonic >= 0 && dKey.tonic >= 0) {
+        check(cKey.tonic == 0 && !cKey.minor, "C-major scale classified as C major");
+        check(dKey.tonic == 2 && !dKey.minor, "D-major scale classified as D major");
+        check(m1::findBestMatchShift(cKey, dKey) == 2, "Match Key chooses +2 semitones from C to D");
+    }
+
+    juce::AudioBuffer<float> silence(1, static_cast<int>(sr * 5.0));
+    silence.clear();
+    check(m1::detectKey(silence, sr).tonic == -1, "silence rejected by key detector");
+}
+}
+
+int main() {
+    testBpm();
+    testMatchKey();
+    if (failures != 0) {
+        std::cerr << failures << " DSP test(s) failed.\n";
+        return 1;
+    }
+    std::cout << "All M-1 DSP analysis tests passed.\n";
+    return 0;
+}
