@@ -73,7 +73,9 @@ public:
   }
   auto cleanup=[&temporaryRoot]{if(temporaryRoot.exists())temporaryRoot.deleteRecursively();};
   const auto script=temporaryRoot.getChildFile("m1_du.py");
-  const auto input=temporaryRoot.getChildFile("source.wav");
+  auto sourceName=juce::File(source->path).getFileNameWithoutExtension();
+  if(sourceName.isEmpty())sourceName="source";
+  const auto input=temporaryRoot.getChildFile(sourceName+".wav");
   if(!script.replaceWithData(M1Assets::m1_du_py,static_cast<size_t>(M1Assets::m1_du_pySize))){
    cleanup();finish(false,"Could not prepare the embedded DU helper.");return jobHasFinished;
   }
