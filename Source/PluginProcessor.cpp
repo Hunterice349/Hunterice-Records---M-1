@@ -392,8 +392,13 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     const double playbackB=scratchingB?scratchVelocityB.load(std::memory_order_relaxed):speedB;
     shifterA.setSemitones(scratchingA?0.0f:juce::jlimit(-24.0f,24.0f,pitchShiftA.load()-static_cast<float>(12.0*std::log2(speedA))));
     shifterB.setSemitones(scratchingB?0.0f:juce::jlimit(-24.0f,24.0f,pitchShiftB.load()-static_cast<float>(12.0*std::log2(speedB))));
-    const double sourceStartA=scratchingA?scratchPositionA.load(std::memory_order_relaxed)*(trackA?trackA->rate:48000.0):(transportTime*speedA+seekA.load())*(trackA?trackA->rate:48000.0);
-    const double sourceStartB=scratchingB?scratchPositionB.load(std::memory_order_relaxed)*(trackB?trackB->rate:48000.0):(transportTime*speedB+seekB.load())*(trackB?trackB->rate:48000.0);
+    // Snapshot the scratch heads once per block. The UI can move either head
+    // while this block is rendering, so the audio thread must not later publish
+    // a stale position over a newer mouse-drag update.
+    const double scratchStartA=scratchingA?scratchPositionA.load(std::memory_order_relaxed):0.0;
+    const double scratchStartB=scratchingB?scratchPositionB.load(std::memory_order_relaxed):0.0;
+    const double sourceStartA=scratchingA?scratchStartA*(trackA?trackA->rate:48000.0):(transportTime*speedA+seekA.load())*(trackA?trackA->rate:48000.0);
+    const double sourceStartB=scratchingB?scratchStartB*(trackB?trackB->rate:48000.0):(transportTime*speedB+seekB.load())*(trackB?trackB->rate:48000.0);
     const int totalSamples=out.getNumSamples();
     const int chunkCapacity=deckBufferA.getNumSamples();
     // Host blocks can exceed the prepareToPlay hint. Process bounded chunks:
@@ -454,15 +459,20 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     }
     if(scratchingA && trackA){
         const double duration=static_cast<double>(trackA->audio.getNumSamples())/trackA->rate;
-        double next=scratchPositionA.load(std::memory_order_relaxed)+static_cast<double>(totalSamples)/rate*playbackA;
+        double next=scratchStartA+static_cast<double>(totalSamples)/rate*playbackA;
         if(duration>0.0){next=std::fmod(next,duration);if(next<0.0)next+=duration;}
-        scratchPositionA.store(next,std::memory_order_relaxed);
+        // Publish the rendered head only if the UI has not moved it since the
+        // block snapshot. A failed compare/exchange deliberately preserves the
+        // newer position supplied by the user's drag.
+        double expected=scratchStartA;
+        scratchPositionA.compare_exchange_strong(expected,next,std::memory_order_relaxed);
     }
     if(scratchingB && trackB){
         const double duration=static_cast<double>(trackB->audio.getNumSamples())/trackB->rate;
-        double next=scratchPositionB.load(std::memory_order_relaxed)+static_cast<double>(totalSamples)/rate*playbackB;
+        double next=scratchStartB+static_cast<double>(totalSamples)/rate*playbackB;
         if(duration>0.0){next=std::fmod(next,duration);if(next<0.0)next+=duration;}
-        scratchPositionB.store(next,std::memory_order_relaxed);
+        double expected=scratchStartB;
+        scratchPositionB.compare_exchange_strong(expected,next,std::memory_order_relaxed);
     }
 }
 
