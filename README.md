@@ -32,3 +32,5 @@ The BPM stage adds per-deck onset-envelope tempo estimation during background fi
 Granular SCRATCH and DU stem separation remain staged for subsequent development. DU Demucs-class separation requires an optional separately versioned model/resource and cannot be treated as a small built-in feature. No fake AI processing is presented as complete. A Demucs-class model cannot fit inside a 2 MB plugin binary; it must be an optional separately versioned model/resource.
 
 The plugin binary is targeted to be small, but the 2 MB goal must be measured on actual release builds. The artwork is optimized to roughly 0.6 MB before embedding. VST3 covers FL Studio, Ableton, Cubase, Reaper and many others. Logic Pro requires AU. AAX requires the Avid SDK and separate validation and is not included.
+
+BPM validation: this branch contains the first integrated tempo-analysis and tempo-control implementation; release status remains subject to successful CI and audio/DAW validation.
