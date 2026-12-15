@@ -14,7 +14,7 @@ class DUValidationTests(unittest.TestCase):
             wav.setnchannels(2)
             wav.setsampwidth(2)
             wav.setframerate(44100)
-            wav.writeframes(b"\\x00\\x00\\x00\\x00" * 128)
+            wav.writeframes(b"\x00\x00\x00\x00" * 128)
 
     def test_rejects_missing_input(self):
         with self.assertRaises(SeparationError):
