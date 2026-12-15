@@ -52,6 +52,7 @@ private:
  std::vector<std::shared_ptr<Track>> retired;
  std::vector<std::shared_ptr<const StemSet>> retiredStemSets;
  std::mutex retiredMutex;
+ std::array<juce::SmoothedValue<float>,4> stemLevelA,stemLevelB;
  juce::ThreadPool imports{1};
  juce::ThreadPool duJobs{1};
  std::atomic<double> bpmA{120.0},bpmB{120.0},detectedBpmA{120.0},detectedBpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0};
