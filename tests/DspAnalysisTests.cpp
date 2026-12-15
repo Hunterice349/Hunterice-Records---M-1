@@ -135,6 +135,38 @@ void testMatchKey() {
 }
 
 
+
+void testPitchShifterScratchTransition() {
+    m1::PitchShifter shifter;
+    shifter.prepare(sr, 8192);
+    juce::AudioBuffer<float> history(2, 8192);
+    for (int i = 0; i < history.getNumSamples(); ++i) {
+        const float sample = 0.4f * std::sin(
+            juce::MathConstants<float>::twoPi * 440.0f * static_cast<float>(i) / static_cast<float>(sr));
+        history.setSample(0, i, sample);
+        history.setSample(1, i, sample);
+    }
+    const auto original = history;
+    shifter.setSemitones(0.0f);
+    shifter.process(history, history.getNumSamples());
+
+    float bypassError = 0.0f;
+    for (int i = 0; i < history.getNumSamples(); ++i)
+        bypassError = juce::jmax(bypassError, std::abs(history.getSample(0, i) - original.getSample(0, i)));
+    check(bypassError < 1.0e-7f, "Pitch shifter unity bypass remains transparent");
+
+    juce::AudioBuffer<float> shifted(2, 1024);
+    shifted.clear();
+    shifter.setSemitones(7.0f);
+    shifter.process(shifted, shifted.getNumSamples());
+    double energy = 0.0;
+    for (int i = 0; i < shifted.getNumSamples(); ++i) {
+        energy += static_cast<double>(shifted.getSample(0, i)) * shifted.getSample(0, i);
+        check(std::isfinite(shifted.getSample(0, i)), "Pitch shifter transition output remains finite");
+    }
+    check(energy > 0.01, "Pitch shifter resumes from recent unity-bypass audio instead of stale silence");
+}
+
 void testScratchReversePlayback() {
     juce::AudioBuffer<float> ramp(1, 4);
     for (int i = 0; i < 4; ++i)
@@ -171,6 +203,7 @@ int main() {
     testMatchKey();
     testBpmBoundaries();
     testScratchReversePlayback();
+    testPitchShifterScratchTransition();
     if (failures != 0) {
         std::cerr << failures << " DSP test(s) failed.\n";
         return 1;
