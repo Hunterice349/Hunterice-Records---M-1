@@ -34,9 +34,9 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   auto*screen=deck==0?&bpmA:&bpmB;
   screen->setEditable(true,false,false);
   screen->setTooltip("Click the BPM display to type a value (60–200)");
-  screen->onTextChange=[this,deck,screen]{
+  screen->onEditorHide=[this,deck,screen]{
    auto t=screen->getText().trim().replace(",",".");
-   if(t.isNotEmpty()&&t.containsOnly("0123456789+-."))
+   if(t.isNotEmpty() && t.containsOnly("0123456789+-."))
     proc.setBpm(deck,t.getDoubleValue());
    screen->setText(juce::String(proc.getBpm(deck),1),juce::dontSendNotification);
   };
@@ -153,23 +153,14 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
 
  // Scale typography and the D-rack's internal layout with the chassis too.
  const float fs=juce::jmax(8.0f,11.0f*s);
- dButtonA.setFont(juce::Font(14.0f*s,juce::Font::bold));
- dButtonB.setFont(juce::Font(14.0f*s,juce::Font::bold));
- downA.setFont(juce::Font(13.0f*s));upA.setFont(juce::Font(13.0f*s));
- downB.setFont(juce::Font(13.0f*s));upB.setFont(juce::Font(13.0f*s));
- mkA.setFont(juce::Font(13.0f*s,juce::Font::bold));
- mkB.setFont(juce::Font(13.0f*s,juce::Font::bold));
  bpmA.setFont(juce::Font(20.0f*s,juce::Font::bold));
  bpmB.setFont(juce::Font(20.0f*s,juce::Font::bold));
  status.setFont(juce::Font(fs));
  dTitle.setFont(juce::Font(19.0f*s,juce::Font::bold));
  dTitle.setBounds(juce::roundToInt(18*s),juce::roundToInt(12*s),juce::roundToInt(430*s),juce::roundToInt(34*s));
  dClose.setBounds(juce::roundToInt(466*s),juce::roundToInt(10*s),juce::roundToInt(34*s),juce::roundToInt(32*s));
- dClose.setFont(juce::Font(18.0f*s,juce::Font::bold));
  dEnableToggle.setBounds(juce::roundToInt(20*s),juce::roundToInt(54*s),juce::roundToInt(180*s),juce::roundToInt(28*s));
  dAutoToggle.setBounds(juce::roundToInt(220*s),juce::roundToInt(54*s),juce::roundToInt(180*s),juce::roundToInt(28*s));
- dEnableToggle.setFont(juce::Font(fs,juce::Font::bold));
- dAutoToggle.setFont(juce::Font(fs,juce::Font::bold));
  for(int i=0;i<7;++i){
   const int y=99+i*43;
   dLabels[size_t(i)].setBounds(juce::roundToInt(22*s),juce::roundToInt(y*s),juce::roundToInt(142*s),juce::roundToInt(27*s));
@@ -200,7 +191,9 @@ void HuntericeRecordsM1AudioProcessorEditor::choose(int i){
  chooser=std::make_unique<juce::FileChooser>("Load audio",juce::File(),"*.wav;*.mp3;*.flac;*.aif;*.aiff;*.ogg;*.m4a");
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
  chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe,i](const juce::FileChooser&c){
-  if(!safe)return;auto f=c.getResult();if(f==juce::File())return;
+  if(!safe) return;
+  auto f=c.getResult();
+  if(f==juce::File()) return;
   safe->proc.loadTrackAsync(i,f,[safe,name=f.getFileName()](bool ok,juce::String e){
    if(safe)safe->statusText(ok?"LOADED: "+name:"LOAD FAILED: "+e);
   });
