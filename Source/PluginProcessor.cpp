@@ -433,7 +433,11 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
 
 std::shared_ptr<const HuntericeRecordsM1AudioProcessor::Track> HuntericeRecordsM1AudioProcessor::getTrack(int i)const{return i==0?std::atomic_load(&a):std::atomic_load(&b);}
 std::shared_ptr<const HuntericeRecordsM1AudioProcessor::StemSet> HuntericeRecordsM1AudioProcessor::getStemSet(int i)const{return i==0?std::atomic_load(&stemsA):(i==1?std::atomic_load(&stemsB):nullptr);}
-void HuntericeRecordsM1AudioProcessor::installStemSet(int i,std::shared_ptr<const StemSet> set){if(i==0)std::atomic_store(&stemsA,std::move(set));else if(i==1)std::atomic_store(&stemsB,std::move(set));}
+void HuntericeRecordsM1AudioProcessor::installStemSet(int i,std::shared_ptr<const StemSet> set){
+ if(i<0||i>1)return;
+ auto old=i==0?std::atomic_exchange(&stemsA,std::move(set)):std::atomic_exchange(&stemsB,std::move(set));
+ if(old){std::lock_guard<std::mutex> lock(retiredMutex);retiredStemSets.push_back(std::move(old));}
+}
 void HuntericeRecordsM1AudioProcessor::loadStemSetAsync(int i,const juce::File& folder,std::function<void(bool,juce::String)> cb){
  if(i<0||i>1){if(cb)cb(false,"Invalid deck selection.");return;}
  imports.addJob(new M1StemImport(*this,i,folder,std::move(cb)),true);
@@ -467,9 +471,12 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
   tr->peaks[p]=v;
  }
  auto old=i==0?std::atomic_exchange(&a,tr):std::atomic_exchange(&b,tr);
- if(i==0)std::atomic_store(&stemsA,std::shared_ptr<const StemSet>{});
- else std::atomic_store(&stemsB,std::shared_ptr<const StemSet>{});
- if(old){std::lock_guard<std::mutex>l(retiredMutex);retired.push_back(std::move(old));}
+ auto oldStems=i==0?std::atomic_exchange(&stemsA,std::shared_ptr<const StemSet>{})
+                   :std::atomic_exchange(&stemsB,std::shared_ptr<const StemSet>{});
+ if(old||oldStems){std::lock_guard<std::mutex>l(retiredMutex);
+  if(old)retired.push_back(std::move(old));
+  if(oldStems)retiredStemSets.push_back(std::move(oldStems));
+ }
  const auto bpmResult=m1::detectBpm(tr->audio,tr->rate);
  const double detected=bpmResult.valid()?bpmResult.bpm:120.0;
  (i==0?detectedBpmA:detectedBpmB).store(detected);
@@ -562,6 +569,7 @@ juce::Point<int> HuntericeRecordsM1AudioProcessor::getEditorSize() const noexcep
 void HuntericeRecordsM1AudioProcessor::collectRetired(){
  std::lock_guard<std::mutex>l(retiredMutex);
  retired.erase(std::remove_if(retired.begin(),retired.end(),[](auto&p){return p.use_count()==1;}),retired.end());
+ retiredStemSets.erase(std::remove_if(retiredStemSets.begin(),retiredStemSets.end(),[](auto&p){return p.use_count()==1;}),retiredStemSets.end());
 }
 void HuntericeRecordsM1AudioProcessor::getStateInformation(juce::MemoryBlock&d){
  auto s=parameters.copyState();auto x=getTrack(0),y=getTrack(1);
