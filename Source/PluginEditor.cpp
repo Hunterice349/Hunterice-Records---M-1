@@ -400,9 +400,9 @@ void HuntericeRecordsM1AudioProcessorEditor::chooseDUFolder(bool chooseModelFold
      initial,juce::String(),true);
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
  duChooser->launchAsync(juce::FileBrowserComponent::openMode
-     |juce::FileBrowserComponent::canSelectDirectories,[safe,chooseModelFolder](const juce::FileChooser& chooser){
+     |juce::FileBrowserComponent::canSelectDirectories,[safe,chooseModelFolder](const juce::FileChooser& selectedFolderChooser){
   if(!safe)return;
-  const auto folder=chooser.getResult();
+  const auto folder=selectedFolderChooser.getResult();
   if(!folder.isDirectory())return;
   if(chooseModelFolder){
    safe->duModelDirectory=folder;
