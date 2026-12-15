@@ -32,6 +32,7 @@ public:
  float getPitchShift(int) const;
  static juce::AudioProcessorValueTreeState::ParameterLayout makeParameters();
 private:
+ friend class M1KeyMatch;
  struct DState {
   float low180[2]{}, low4k[2]{}, compEnvelope[2]{}, limiterEnvelope[2]{}, transientEnvelope[2]{};
   float thresholdDb=-18.0f, ratio=2.2f, lowDb=0.0f, midDb=0.0f, highDb=0.0f, ceilingDb=-1.0f, transient=0.0f, autoEnvelope=0.0f;
