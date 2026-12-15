@@ -27,7 +27,7 @@ public:
  void loadTrackAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
  bool loadTrack(int,const juce::File&,juce::String&);
  std::shared_ptr<const Track> getTrack(int) const;
- void adjustBpm(int,double); void setBpm(int,double); double getBpm(int) const; double getDetectedBpm(int) const; double getPlaybackRatio(int) const noexcept; void seek(int,double); double position(int) const; void collectRetired();
+ void adjustBpm(int,double); void setBpm(int,double); double getBpm(int) const; double getDetectedBpm(int) const; double getPlaybackRatio(int) const noexcept; void seek(int,double); double position(int) const; void beginScratch(int,double); void updateScratch(int,double,double); void endScratch(int); void collectRetired();
  void setEditorSize(int width,int height) noexcept; juce::Point<int> getEditorSize() const noexcept;
  void matchKeyAsync(int,std::function<void(bool,juce::String)> = {});
  juce::String getDetectedKey(int) const;
@@ -45,6 +45,8 @@ private:
  std::shared_ptr<Track> a,b; std::vector<std::shared_ptr<Track>> retired; std::mutex retiredMutex;
  juce::ThreadPool imports{1};
  std::atomic<double> bpmA{120.0},bpmB{120.0},detectedBpmA{120.0},detectedBpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0};
+ std::atomic<double> scratchPositionA{0.0},scratchPositionB{0.0},scratchVelocityA{0.0},scratchVelocityB{0.0};
+ std::atomic<bool> scratchActiveA{false},scratchActiveB{false};
  std::atomic<int> editorWidth{1032},editorHeight{576};
  std::atomic<int> keyA{-1},keyB{-1};
  std::atomic<bool> minorA{false},minorB{false};
@@ -52,7 +54,7 @@ private:
  m1::PitchShifter shifterA,shifterB;
  juce::AudioBuffer<float> deckBufferA,deckBufferB;
  double rate=48000.0, fallbackTime=0.0;
- juce::SmoothedValue<float> gainA,gainB,panA,panB;
+ juce::SmoothedValue<float> gainA,gainB,panA,panB,colorA,colorB;
  DState dStateA,dStateB;
  float masterLimiterEnvelope=0.0f;
  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HuntericeRecordsM1AudioProcessor)
