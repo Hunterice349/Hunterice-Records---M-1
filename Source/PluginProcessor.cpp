@@ -95,6 +95,7 @@ public:
   auto finish=[this](bool ok,juce::String message){
    if(done){auto callback=done;juce::MessageManager::callAsync([callback,ok,message]{callback(ok,message);});}
   };
+  if(shouldExit()){finish(false,"DU separation cancelled.");return jobHasFinished;}
   auto source=owner.getTrack(sourceDeck);
   if(!source){finish(false,"Load audio into the selected deck before running DU.");return jobHasFinished;}
   if(!modelDir.isDirectory()){finish(false,"Select the local htdemucs model folder first.");return jobHasFinished;}
@@ -108,6 +109,7 @@ public:
    finish(false,"Could not create a temporary DU working folder.");return jobHasFinished;
   }
   auto cleanup=[&temporaryRoot]{if(temporaryRoot.exists())temporaryRoot.deleteRecursively();};
+  if(shouldExit()){cleanup();finish(false,"DU separation cancelled.");return jobHasFinished;}
   const auto script=temporaryRoot.getChildFile("m1_du.py");
   auto sourceName=juce::File(source->path).getFileNameWithoutExtension();
   if(sourceName.isEmpty())sourceName="source";
@@ -128,12 +130,14 @@ public:
   if(!writer){
    cleanup();finish(false,"Could not initialise the temporary WAV writer.");return jobHasFinished;
   }
+  if(shouldExit()){writer.reset();cleanup();finish(false,"DU separation cancelled.");return jobHasFinished;}
   const int sampleCount=source->audio.getNumSamples();
   const bool written=writer->writeFromAudioSampleBuffer(source->audio,0,sampleCount);
   writer.reset();
   if(!written||!input.existsAsFile()||input.getSize()<=44){
    cleanup();finish(false,"Could not export the loaded deck to a temporary WAV.");return jobHasFinished;
   }
+  if(shouldExit()){cleanup();finish(false,"DU separation cancelled.");return jobHasFinished;}
 
 #if JUCE_WINDOWS
   const juce::String pythonExecutable="python";
@@ -155,8 +159,25 @@ public:
   if(!process.start(arguments,0)){
    cleanup();finish(false,"Could not start Python. Install Python and Demucs in PATH.");return jobHasFinished;
   }
-  if(!process.waitForProcessToFinish(-1)){
-   process.kill();cleanup();finish(false,"DU process did not finish cleanly.");return jobHasFinished;
+  // Poll with a short interval so ThreadPool::removeAllJobs(true, ...) can
+  // request cancellation without imposing a maximum runtime on normal DU work.
+  bool processFinished=false;
+  while(!shouldExit()){
+   if(process.waitForProcessToFinish(200)){processFinished=true;break;}
+  }
+  if(shouldExit()){
+   // No stdout/stderr pipes are attached, so after kill we only wait for the
+   // child to exit; never attempt to read process output after killing it.
+   if(process.isRunning()){
+    process.kill();
+    process.waitForProcessToFinish(-1);
+   }
+   cleanup();
+   finish(false,"DU separation cancelled.");
+   return jobHasFinished;
+  }
+  if(!processFinished){
+   cleanup();finish(false,"DU process did not finish cleanly.");return jobHasFinished;
   }
   const int exitCode=process.getExitCode();
   const juce::String processOutput=logFile.existsAsFile()?logFile.loadFileAsString():juce::String();
@@ -168,6 +189,14 @@ public:
    return jobHasFinished;
   }
 
+  if(shouldExit()){
+   const auto cancelledFolder=outputDir.getChildFile(source->path.isNotEmpty()
+       ?juce::File(source->path).getFileNameWithoutExtension()
+       :juce::String("source"));
+   if(cancelledFolder.isDirectory())cancelledFolder.deleteRecursively();
+   finish(false,"DU separation cancelled.");
+   return jobHasFinished;
+  }
   const auto resultFolder=outputDir.getChildFile(source->path.isNotEmpty()
       ?juce::File(source->path).getFileNameWithoutExtension()
       :juce::String("source"));
