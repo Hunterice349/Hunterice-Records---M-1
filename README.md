@@ -41,3 +41,10 @@ BPM validation: this branch contains the first integrated tempo-analysis and tem
 - Editor dimensions are now stored in processor state and restored when the editor is reopened or the project state is recalled.
 - Match Key now compares both analysed chroma distributions across candidate semitone shifts, rather than relying only on the two detected tonic labels. This remains a global deck transposition; it is not the later full-track morph/remix engine.
 - This integration is awaiting CI and listening validation.
+
+
+## Deck interaction update
+- Added per-deck audio-file drag-and-drop targets on the waveform displays, with a visual drop highlight and asynchronous import.
+- Added a transport-following vertical playhead to each deck waveform; it uses the deck's current source position, including tempo-ratio playback and seeking.
+- Added tactile pressed-state feedback to the existing text controls and refined the Color/Scratch dial footprint and DU control placement.
+- The DAW's internal browser drag source still requires host-specific validation in FL Studio; external file drag-and-drop support alone does not prove that every DAW browser forwards file drops to plug-ins.
