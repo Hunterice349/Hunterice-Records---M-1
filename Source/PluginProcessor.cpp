@@ -45,6 +45,107 @@ private:
  void finish(bool ok,juce::String message){if(done){auto cb=done;juce::MessageManager::callAsync([cb,ok,message]{cb(ok,message);});}}
  HuntericeRecordsM1AudioProcessor& owner; int sourceDeck; std::function<void(bool,juce::String)> done;
 };
+
+class M1DUJob final : public juce::ThreadPoolJob {
+public:
+ M1DUJob(HuntericeRecordsM1AudioProcessor& p,int deck,juce::File modelDirectory,
+         juce::File outputDirectory,std::function<void(bool,juce::String)> callback)
+  :ThreadPoolJob("M-1 offline DU separation"),owner(p),sourceDeck(deck),
+   modelDir(std::move(modelDirectory)),outputDir(std::move(outputDirectory)),
+   done(std::move(callback)) {}
+
+ JobStatus runJob() override {
+  juce::File temporaryRoot;
+  auto finish=[this](bool ok,juce::String message){
+   if(done){auto callback=done;juce::MessageManager::callAsync([callback,ok,message]{callback(ok,message);});}
+  };
+  auto source=owner.getTrack(sourceDeck);
+  if(!source){finish(false,"Load audio into the selected deck before running DU.");return jobHasFinished;}
+  if(!modelDir.isDirectory()){finish(false,"Select the local htdemucs model folder first.");return jobHasFinished;}
+  if(!outputDir.isDirectory()&&!outputDir.createDirectory()){
+   finish(false,"Could not create the selected stems output folder.");return jobHasFinished;
+  }
+
+  temporaryRoot=juce::File::getSpecialLocation(juce::File::tempDirectory)
+      .getChildFile("Hunterice-M1-DU-"+juce::Uuid().toString());
+  if(!temporaryRoot.createDirectory()){
+   finish(false,"Could not create a temporary DU working folder.");return jobHasFinished;
+  }
+  auto cleanup=[&temporaryRoot]{if(temporaryRoot.exists())temporaryRoot.deleteRecursively();};
+  const auto script=temporaryRoot.getChildFile("m1_du.py");
+  const auto input=temporaryRoot.getChildFile("source.wav");
+  if(!script.replaceWithData(M1Assets::m1_du_py,static_cast<size_t>(M1Assets::m1_du_pySize))){
+   cleanup();finish(false,"Could not prepare the embedded DU helper.");return jobHasFinished;
+  }
+
+  juce::WavAudioFormat wavFormat;
+  auto stream=std::make_unique<juce::FileOutputStream>(input);
+  if(!stream->openedOk()){
+   cleanup();finish(false,"Could not create the temporary source WAV.");return jobHasFinished;
+  }
+  std::unique_ptr<juce::AudioFormatWriter> writer(
+      wavFormat.createWriterFor(std::move(stream),source->rate,2,24,{},0));
+  if(!writer){
+   cleanup();finish(false,"Could not initialise the temporary WAV writer.");return jobHasFinished;
+  }
+  const int sampleCount=source->audio.getNumSamples();
+  const bool written=writer->writeFromAudioSampleBuffer(source->audio,0,sampleCount);
+  writer.reset();
+  if(!written||!input.existsAsFile()||input.getSize()<=44){
+   cleanup();finish(false,"Could not export the loaded deck to a temporary WAV.");return jobHasFinished;
+  }
+
+#if JUCE_WINDOWS
+  const juce::String pythonExecutable="python";
+#else
+  const juce::String pythonExecutable="python3";
+#endif
+  juce::StringArray arguments;
+  arguments.add(pythonExecutable);
+  arguments.add(script.getFullPathName());
+  arguments.add("--input");arguments.add(input.getFullPathName());
+  arguments.add("--output");arguments.add(outputDir.getFullPathName());
+  arguments.add("--model-dir");arguments.add(modelDir.getFullPathName());
+  juce::ChildProcess process;
+  if(!process.start(arguments,juce::ChildProcess::wantStdOut|juce::ChildProcess::wantStdErr)){
+   cleanup();finish(false,"Could not start Python. Install Python and Demucs in PATH.");return jobHasFinished;
+  }
+  if(!process.waitForProcessToFinish(-1)){
+   process.kill();cleanup();finish(false,"DU process did not finish cleanly.");return jobHasFinished;
+  }
+  juce::String processOutput;
+  process.readAllProcessOutput(processOutput);
+  const int exitCode=process.getExitCode();
+  cleanup();
+  if(exitCode!=0){
+   auto details=processOutput.trim();
+   if(details.isEmpty())details="Demucs returned exit code "+juce::String(exitCode)+".";
+   finish(false,details.substring(0,1200));
+   return jobHasFinished;
+  }
+
+  const auto resultFolder=outputDir.getChildFile(source->path.isNotEmpty()
+      ?juce::File(source->path).getFileNameWithoutExtension()
+      :juce::String("source"));
+  const bool complete=resultFolder.getChildFile("drums.wav").existsAsFile()
+      &&resultFolder.getChildFile("bass.wav").existsAsFile()
+      &&resultFolder.getChildFile("other.wav").existsAsFile()
+      &&resultFolder.getChildFile("vocals.wav").existsAsFile()
+      &&resultFolder.getChildFile("manifest.json").existsAsFile();
+  if(!complete){
+   finish(false,"DU returned success but the four expected stem files were not found.");
+   return jobHasFinished;
+  }
+  finish(true,"DU finished offline: drums, bass, other and vocals saved to "+resultFolder.getFullPathName());
+  return jobHasFinished;
+ }
+private:
+ HuntericeRecordsM1AudioProcessor& owner;
+ int sourceDeck;
+ juce::File modelDir,outputDir;
+ std::function<void(bool,juce::String)> done;
+};
+
 HuntericeRecordsM1AudioProcessor::HuntericeRecordsM1AudioProcessor()
  :AudioProcessor(BusesProperties().withOutput("Output",juce::AudioChannelSet::stereo(),true)),
   parameters(*this,nullptr,"M1_STATE",makeParameters()){}
