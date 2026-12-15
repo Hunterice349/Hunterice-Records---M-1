@@ -380,8 +380,8 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
 {
     juce::ScopedNoDenormals noDenormals;
     out.clear();
-    auto* playHead = getPlayHead();
-    const auto position = playHead != nullptr ? playHead->getPosition()
+    auto* hostPlayHead = getPlayHead();
+    const auto position = hostPlayHead != nullptr ? hostPlayHead->getPosition()
                                                : juce::Optional<juce::AudioPlayHead::PositionInfo>{};
     if (!position || !position->getIsPlaying()) {
         // Clear delay-line history once when transport stops. This prevents
