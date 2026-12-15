@@ -147,60 +147,91 @@ void HuntericeRecordsM1AudioProcessor::processD(DState& state,float& left,float&
  left=run(left,0);right=run(right,1);
 }
 
-void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>&out,juce::MidiBuffer&){
- juce::ScopedNoDenormals nd;out.clear();auto*ph=getPlayHead();if(!ph)return;
- auto pos=ph->getPosition();if(!pos||!pos->getIsPlaying()){fallbackTime=0;hostTime.store(0);return;}
- const auto timeInSeconds=pos->getTimeInSeconds();
- const double t=timeInSeconds.orFallback(fallbackTime);fallbackTime=t+out.getNumSamples()/rate;hostTime.store(t);
- auto ta=std::atomic_load(&a),tb=std::atomic_load(&b);if(!ta&&!tb)return;
- shifterA.setSemitones(pitchShiftA.load()); shifterB.setSemitones(pitchShiftB.load());
- const int block=juce::jmin(out.getNumSamples(),deckBufferA.getNumSamples());
- deckBufferA.clear(0,block);deckBufferA.clear(1,block);deckBufferB.clear(0,block);deckBufferB.clear(1,block);
- gainA.setTargetValue(std::pow(parameters.getRawParameterValue("mixA")->load(),2.0f)*.5f);
- gainB.setTargetValue(std::pow(parameters.getRawParameterValue("mixB")->load(),2.0f)*.5f);
- panA.setTargetValue(parameters.getRawParameterValue("panA")->load());
- panB.setTargetValue(parameters.getRawParameterValue("panB")->load());
- const bool dEnableA=parameters.getRawParameterValue("dEnableA")->load()>.5f;
- const bool dEnableB=parameters.getRawParameterValue("dEnableB")->load()>.5f;
- const bool dAutoA=parameters.getRawParameterValue("dAutoA")->load()>.5f;
- const bool dAutoB=parameters.getRawParameterValue("dAutoB")->load()>.5f;
- const auto get=[this](const juce::String&id,float fallback){auto*v=parameters.getRawParameterValue(id);return v?v->load():fallback;};
- const float thA=get("dThresholdA",-18),raA=get("dRatioA",2.2f);
- const float loA=get("dLowA",0),miA=get("dMidA",0),hiA=get("dHighA",0);
- const float liA=get("dLimitA",-1),trA=get("dTransientA",0);
- const float thB=get("dThresholdB",-18),raB=get("dRatioB",2.2f);
- const float loB=get("dLowB",0),miB=get("dMidB",0),hiB=get("dHighB",0);
- const float liB=get("dLimitB",-1),trB=get("dTransientB",0);
- double sa=(t+seekA.load())*(ta?ta->rate:48000.0),sb=(t+seekB.load())*(tb?tb->rate:48000.0);
- for(int i=0;i<block;++i){
-  deckBufferA.setSample(0,i,ta?readSample(ta->audio,0,sa+i*(ta->rate/rate)):0.0f);
-  deckBufferA.setSample(1,i,ta?readSample(ta->audio,ta->audio.getNumChannels()>1?1:0,sa+i*(ta->rate/rate)):0.0f);
-  deckBufferB.setSample(0,i,tb?readSample(tb->audio,0,sb+i*(tb->rate/rate)):0.0f);
-  deckBufferB.setSample(1,i,tb?readSample(tb->audio,tb->audio.getNumChannels()>1?1:0,sb+i*(tb->rate/rate)):0.0f);
- }
- shifterA.process(deckBufferA); shifterB.process(deckBufferB);
- for(int i=0;i<out.getNumSamples();++i){
-  float ga=gainA.getNextValue(),gb=gainB.getNextValue(),pa=panA.getNextValue(),pb=panB.getNextValue();
-  const int sample=juce::jmin(i,block-1);
-  float aL=deckBufferA.getSample(0,sample),aR=deckBufferA.getSample(1,sample);
-  float bL=deckBufferB.getSample(0,sample),bR=deckBufferB.getSample(1,sample);
-  if(dEnableA)processD(dStateA,aL,aR,rate,thA,raA,loA,miA,hiA,liA,trA,dAutoA);
-  if(dEnableB)processD(dStateB,bL,bR,rate,thB,raB,loB,miB,hiB,liB,trB,dAutoB);
-  const float al=std::cos((pa+1)*juce::MathConstants<float>::pi*.25f)*ga;
-  const float ar=std::sin((pa+1)*juce::MathConstants<float>::pi*.25f)*ga;
-  const float bl=std::cos((pb+1)*juce::MathConstants<float>::pi*.25f)*gb;
-  const float br=std::sin((pb+1)*juce::MathConstants<float>::pi*.25f)*gb;
-  float l=aL*al+bL*bl,r=aR*ar+bR*br;
-  // Linked stereo safety limiter protects the host output from summed-deck clipping.
-  const float peak=juce::jmax(std::abs(l),std::abs(r));
-  const float limiterCoeff=float(std::exp(-1.0/(rate*(peak>masterLimiterEnvelope?0.0015:0.120))));
-  masterLimiterEnvelope=limiterCoeff*masterLimiterEnvelope+(1.0f-limiterCoeff)*peak;
-  const float limiterLevel=juce::jmax(peak,masterLimiterEnvelope);
-  const float masterGain=limiterLevel>0.98f?0.98f/limiterLevel:1.0f;
-  l*=masterGain;r*=masterGain;
-  if(out.getNumChannels()==1)out.setSample(0,i,(l+r)*.5f);
-  else{out.setSample(0,i,l);out.setSample(1,i,r);}
- }
+void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& out, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+    out.clear();
+    auto* playHead = getPlayHead();
+    if (playHead == nullptr) return;
+    const auto position = playHead->getPosition();
+    if (!position || !position->getIsPlaying()) {
+        fallbackTime = 0.0;
+        hostTime.store(0.0);
+        return;
+    }
+
+    const double transportTime = position->getTimeInSeconds().orFallback(fallbackTime);
+    fallbackTime = transportTime + static_cast<double>(out.getNumSamples()) / rate;
+    hostTime.store(transportTime);
+    const auto trackA = std::atomic_load(&a);
+    const auto trackB = std::atomic_load(&b);
+    if (!trackA && !trackB) return;
+
+    shifterA.setSemitones(pitchShiftA.load());
+    shifterB.setSemitones(pitchShiftB.load());
+    gainA.setTargetValue(std::pow(parameters.getRawParameterValue("mixA")->load(), 2.0f) * 0.5f);
+    gainB.setTargetValue(std::pow(parameters.getRawParameterValue("mixB")->load(), 2.0f) * 0.5f);
+    panA.setTargetValue(parameters.getRawParameterValue("panA")->load());
+    panB.setTargetValue(parameters.getRawParameterValue("panB")->load());
+
+    const bool dEnableA = parameters.getRawParameterValue("dEnableA")->load() > 0.5f;
+    const bool dEnableB = parameters.getRawParameterValue("dEnableB")->load() > 0.5f;
+    const bool dAutoA = parameters.getRawParameterValue("dAutoA")->load() > 0.5f;
+    const bool dAutoB = parameters.getRawParameterValue("dAutoB")->load() > 0.5f;
+    const auto get = [this](const juce::String& id, float fallback) {
+        const auto* value = parameters.getRawParameterValue(id);
+        return value != nullptr ? value->load() : fallback;
+    };
+    const float thA=get("dThresholdA",-18.0f), raA=get("dRatioA",2.2f);
+    const float loA=get("dLowA",0.0f), miA=get("dMidA",0.0f), hiA=get("dHighA",0.0f);
+    const float liA=get("dLimitA",-1.0f), trA=get("dTransientA",0.0f);
+    const float thB=get("dThresholdB",-18.0f), raB=get("dRatioB",2.2f);
+    const float loB=get("dLowB",0.0f), miB=get("dMidB",0.0f), hiB=get("dHighB",0.0f);
+    const float liB=get("dLimitB",-1.0f), trB=get("dTransientB",0.0f);
+
+    const double sourceStartA=(transportTime+seekA.load())*(trackA?trackA->rate:48000.0);
+    const double sourceStartB=(transportTime+seekB.load())*(trackB?trackB->rate:48000.0);
+    const int totalSamples=out.getNumSamples();
+    const int chunkCapacity=deckBufferA.getNumSamples();
+    // Host blocks can exceed the prepareToPlay hint. Process bounded chunks:
+    // no audio-thread allocation, no dropped tail, and no repeated final sample.
+    for (int offset=0; offset<totalSamples; offset+=chunkCapacity) {
+        const int chunk=juce::jmin(chunkCapacity,totalSamples-offset);
+        deckBufferA.clear(0,chunk); deckBufferA.clear(1,chunk);
+        deckBufferB.clear(0,chunk); deckBufferB.clear(1,chunk);
+        for (int i=0;i<chunk;++i) {
+            const double sampleA=sourceStartA+static_cast<double>(offset+i)*(trackA?trackA->rate/rate:1.0);
+            const double sampleB=sourceStartB+static_cast<double>(offset+i)*(trackB?trackB->rate/rate:1.0);
+            deckBufferA.setSample(0,i,trackA?readSample(trackA->audio,0,sampleA):0.0f);
+            deckBufferA.setSample(1,i,trackA?readSample(trackA->audio,trackA->audio.getNumChannels()>1?1:0,sampleA):0.0f);
+            deckBufferB.setSample(0,i,trackB?readSample(trackB->audio,0,sampleB):0.0f);
+            deckBufferB.setSample(1,i,trackB?readSample(trackB->audio,trackB->audio.getNumChannels()>1?1:0,sampleB):0.0f);
+        }
+        shifterA.process(deckBufferA);
+        shifterB.process(deckBufferB);
+        for (int i=0;i<chunk;++i) {
+            const float ga=gainA.getNextValue(), gb=gainB.getNextValue();
+            const float pa=panA.getNextValue(), pb=panB.getNextValue();
+            float aL=deckBufferA.getSample(0,i), aR=deckBufferA.getSample(1,i);
+            float bL=deckBufferB.getSample(0,i), bR=deckBufferB.getSample(1,i);
+            if(dEnableA) processD(dStateA,aL,aR,rate,thA,raA,loA,miA,hiA,liA,trA,dAutoA);
+            if(dEnableB) processD(dStateB,bL,bR,rate,thB,raB,loB,miB,hiB,liB,trB,dAutoB);
+            const float al=std::cos((pa+1.0f)*juce::MathConstants<float>::pi*0.25f)*ga;
+            const float ar=std::sin((pa+1.0f)*juce::MathConstants<float>::pi*0.25f)*ga;
+            const float bl=std::cos((pb+1.0f)*juce::MathConstants<float>::pi*0.25f)*gb;
+            const float br=std::sin((pb+1.0f)*juce::MathConstants<float>::pi*0.25f)*gb;
+            float left=aL*al+bL*bl, right=aR*ar+bR*br;
+            const float peak=juce::jmax(std::abs(left),std::abs(right));
+            const float limiterCoeff=static_cast<float>(std::exp(-1.0/(rate*(peak>masterLimiterEnvelope?0.0015:0.120))));
+            masterLimiterEnvelope=limiterCoeff*masterLimiterEnvelope+(1.0f-limiterCoeff)*peak;
+            const float limiterLevel=juce::jmax(peak,masterLimiterEnvelope);
+            const float masterGain=limiterLevel>0.98f?0.98f/limiterLevel:1.0f;
+            left*=masterGain; right*=masterGain;
+            const int outputSample=offset+i;
+            if(out.getNumChannels()==1) out.setSample(0,outputSample,(left+right)*0.5f);
+            else { out.setSample(0,outputSample,left); out.setSample(1,outputSample,right); }
+        }
+    }
 }
 
 std::shared_ptr<const HuntericeRecordsM1AudioProcessor::Track> HuntericeRecordsM1AudioProcessor::getTrack(int i)const{return i==0?std::atomic_load(&a):std::atomic_load(&b);}

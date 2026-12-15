@@ -124,8 +124,8 @@ void PitchShifter::reset() noexcept {
 void PitchShifter::setSemitones(float semitones) noexcept {
     const float safe=juce::jlimit(-12.0f,12.0f,semitones);
     ratio=std::pow(2.0f,safe/12.0f);
-    const float maxDelay=static_cast<float>(sampleRate*0.075);
-    phaseStep=juce::jlimit(0.0f,0.02f,std::abs(1.0f-ratio)/maxDelay);
+    const float safeDelay=juce::jmin(static_cast<float>(sampleRate*0.075),static_cast<float>(ringSize-4));
+    phaseStep=juce::jlimit(0.0f,0.02f,std::abs(1.0f-ratio)/juce::jmax(2.0f,safeDelay));
 }
 
 void PitchShifter::process(juce::AudioBuffer<float>& buffer) noexcept {
