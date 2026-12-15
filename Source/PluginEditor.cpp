@@ -443,7 +443,7 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
   }
   const auto folder=outputDirectory.getChildFile(juce::File(sourcePath).getFileNameWithoutExtension());
   safe->statusText("DU COMPLETE — validating and loading four stems...");
-  safe->proc.loadStemSetAsync(deck,folder,[safe,deck,sourcePath,message](bool loaded,juce::String error){
+  safe->proc.loadStemSetAsync(deck,folder,[safe,deck,sourceTrack,sourcePath,message](bool loaded,juce::String error){
    if(!safe)return;
    const auto latestTrack=safe->proc.getTrack(deck);
    if(!latestTrack||latestTrack->path!=sourcePath){
