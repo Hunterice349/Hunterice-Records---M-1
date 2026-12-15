@@ -34,3 +34,10 @@ Granular SCRATCH and DU stem separation remain staged for subsequent development
 The plugin binary is targeted to be small, but the 2 MB goal must be measured on actual release builds. The artwork is optimized to roughly 0.6 MB before embedding. VST3 covers FL Studio, Ableton, Cubase, Reaper and many others. Logic Pro requires AU. AAX requires the Avid SDK and separate validation and is not included.
 
 BPM validation: this branch contains the first integrated tempo-analysis and tempo-control implementation; release status remains subject to successful CI and audio/DAW validation.
+
+
+## BPM / Match Key integration update
+- Fixed the async deck-load completion callback capture that blocked the previous Windows and Linux builds.
+- Editor dimensions are now stored in processor state and restored when the editor is reopened or the project state is recalled.
+- Match Key now compares both analysed chroma distributions across candidate semitone shifts, rather than relying only on the two detected tonic labels. This remains a global deck transposition; it is not the later full-track morph/remix engine.
+- This integration is awaiting CI and listening validation.
