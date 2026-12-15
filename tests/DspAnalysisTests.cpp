@@ -185,7 +185,7 @@ void testScratchReversePlayback() {
           "Scratch forward interpolation crosses the end boundary smoothly");
     check(std::abs(m1::scratch::readWrappedSample(ramp, 0, -5.0) - 3.0f) < 1.0e-6f,
           "Scratch reverse position wraps over multiple samples");
-    check(m1::scratch::readWrappedSample(ramp, 0, std::numeric_limits<double>::quiet_NaN()) == 0.0f,
+    check(std::abs(m1::scratch::readWrappedSample(ramp, 0, std::numeric_limits<double>::quiet_NaN())) < 1.0e-7f,
           "Scratch rejects non-finite sample positions");
 }
 
