@@ -149,7 +149,7 @@ private:
 HuntericeRecordsM1AudioProcessor::HuntericeRecordsM1AudioProcessor()
  :AudioProcessor(BusesProperties().withOutput("Output",juce::AudioChannelSet::stereo(),true)),
   parameters(*this,nullptr,"M1_STATE",makeParameters()){}
-HuntericeRecordsM1AudioProcessor::~HuntericeRecordsM1AudioProcessor(){imports.removeAllJobs(true,-1);}
+HuntericeRecordsM1AudioProcessor::~HuntericeRecordsM1AudioProcessor(){duJobs.removeAllJobs(true,-1);imports.removeAllJobs(true,-1);}
 
 juce::AudioProcessorValueTreeState::ParameterLayout HuntericeRecordsM1AudioProcessor::makeParameters(){
  using P=juce::AudioParameterFloat;
@@ -371,7 +371,7 @@ void HuntericeRecordsM1AudioProcessor::separateTrackAsync(
   if(callback)callback(false,"Invalid deck selection.");
   return;
  }
- imports.addJob(new M1DUJob(*this,deck,modelDirectory,outputDirectory,std::move(callback)),true);
+ duJobs.addJob(new M1DUJob(*this,deck,modelDirectory,outputDirectory,std::move(callback)),true);
 }
 bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::String&e){
  if(i<0||i>1||!f.existsAsFile()){e="File not found";return false;}
