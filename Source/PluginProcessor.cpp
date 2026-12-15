@@ -68,8 +68,15 @@ bool HuntericeRecordsM1AudioProcessor::isBusesLayoutSupported(const BusesLayout&
 }
 
 void HuntericeRecordsM1AudioProcessor::processD(DState& state,float& left,float& right,double sr,
- float threshold,float ratio,float lowDb,float midDb,float highDb,float ceilingDb,float transient) noexcept {
+ float threshold,float ratio,float lowDb,float midDb,float highDb,float ceilingDb,float transient,bool autoThreshold) noexcept {
  const float controlSmooth=float(1.0-std::exp(-1.0/(sr*0.025)));
+ if(autoThreshold){
+  const float detector=juce::jmax(std::abs(left),std::abs(right));
+  const float detectorCoeff=float(std::exp(-1.0/(sr*(detector>state.autoEnvelope?0.035:0.280))));
+  state.autoEnvelope=detectorCoeff*state.autoEnvelope+(1.0f-detectorCoeff)*detector;
+  const float levelDb=juce::Decibels::gainToDecibels(juce::jmax(state.autoEnvelope,1.0e-5f));
+  threshold=juce::jlimit(-36.0f,-6.0f,levelDb-6.0f);
+ }
  state.thresholdDb+=(threshold-state.thresholdDb)*controlSmooth;
  state.ratio+=(ratio-state.ratio)*controlSmooth;
  state.lowDb+=(lowDb-state.lowDb)*controlSmooth;
@@ -146,8 +153,8 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>&out
   float aR=ta?readSample(ta->audio,ta->audio.getNumChannels()>1?1:0,sa+i*(ta->rate/rate)):0.0f;
   float bL=tb?readSample(tb->audio,0,sb+i*(tb->rate/rate)):0.0f;
   float bR=tb?readSample(tb->audio,tb->audio.getNumChannels()>1?1:0,sb+i*(tb->rate/rate)):0.0f;
-  if(dEnableA)processD(dStateA,aL,aR,rate,thA,raA,loA,miA,hiA,liA,trA);
-  if(dEnableB)processD(dStateB,bL,bR,rate,thB,raB,loB,miB,hiB,liB,trB);
+  if(dEnableA)processD(dStateA,aL,aR,rate,thA,raA,loA,miA,hiA,liA,trA,dAutoA);
+  if(dEnableB)processD(dStateB,bL,bR,rate,thB,raB,loB,miB,hiB,liB,trB,dAutoB);
   const float al=std::cos((pa+1)*juce::MathConstants<float>::pi*.25f)*ga;
   const float ar=std::sin((pa+1)*juce::MathConstants<float>::pi*.25f)*ga;
   const float bl=std::cos((pb+1)*juce::MathConstants<float>::pi*.25f)*gb;
