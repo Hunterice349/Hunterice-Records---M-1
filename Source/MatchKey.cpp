@@ -172,7 +172,24 @@ void PitchShifter::setSemitones(float semitones) noexcept {
 void PitchShifter::process(juce::AudioBuffer<float>& buffer, int numSamples) noexcept {
     const int channels=std::min(2,buffer.getNumChannels());
     const int samplesToProcess=numSamples<0?buffer.getNumSamples():juce::jlimit(0,buffer.getNumSamples(),numSamples);
-    if(channels<1 || samplesToProcess<1 || std::abs(ratio-1.0f)<1.0e-5f) return;
+    if(channels<1 || samplesToProcess<1) return;
+
+    // Keep the delay history warm while running at unity ratio. Scratch
+    // temporarily bypasses pitch correction; without this history update,
+    // re-enabling key/BPM compensation would replay stale pre-scratch audio.
+    if(std::abs(ratio-1.0f)<1.0e-5f) {
+        for(int c=0;c<channels;++c) {
+            const auto* samples=buffer.getReadPointer(c);
+            auto& ring=delay[static_cast<size_t>(c)];
+            int& write=writePosition[static_cast<size_t>(c)];
+            for(int i=0;i<samplesToProcess;++i) {
+                ring[static_cast<size_t>(write)]=std::isfinite(samples[i])?samples[i]:0.0f;
+                write=(write+1)&(ringSize-1);
+            }
+        }
+        return;
+    }
+
     const float delayLength=static_cast<float>(sampleRate*0.075);
     const float maxReadable=static_cast<float>(ringSize-4);
     const float safeDelay=juce::jmin(delayLength,maxReadable);
