@@ -1,0 +1,168 @@
+#include "MatchKey.h"
+#include <algorithm>
+#include <cmath>
+
+namespace m1 {
+namespace {
+constexpr std::array<const char*, 12> noteNames{
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
+};
+constexpr std::array<float, 12> majorProfile{
+    6.35f, 2.23f, 3.48f, 2.33f, 4.38f, 4.09f,
+    2.52f, 5.19f, 2.39f, 3.66f, 2.29f, 2.88f
+};
+constexpr std::array<float, 12> minorProfile{
+    6.33f, 2.68f, 3.52f, 5.38f, 2.60f, 3.53f,
+    2.54f, 4.75f, 3.98f, 2.69f, 3.34f, 3.17f
+};
+float correlation(const std::array<double,12>& chroma,
+                  const std::array<float,12>& profile, int tonic) {
+    double a=0.0,b=0.0,aa=0.0,bb=0.0;
+    for(int i=0;i<12;++i) {
+        const double x=chroma[static_cast<size_t>((i+tonic)%12)];
+        const double y=profile[static_cast<size_t>(i)];
+        a+=x; b+=y; aa+=x*x; bb+=y*y;
+    }
+    const double covariance=[&]{
+        double v=0.0;
+        for(int i=0;i<12;++i)
+            v+=(chroma[static_cast<size_t>((i+tonic)%12)]-a/12.0)*
+               (profile[static_cast<size_t>(i)]-b/12.0);
+        return v;
+    }();
+    const double denom=std::sqrt(std::max(1.0e-18,(aa-a*a/12.0)*(bb-b*b/12.0)));
+    return static_cast<float>(covariance/denom);
+}
+}
+
+juce::String KeyResult::name() const {
+    if(tonic<0 || tonic>11) return "Unknown";
+    return juce::String(noteNames[static_cast<size_t>(tonic)]) + (minor ? " minor" : " major");
+}
+
+KeyResult detectKey(const juce::AudioBuffer<float>& audio, double sampleRate) {
+    KeyResult result;
+    constexpr int order=12, fftSize=1<<order, hop=2048;
+    if(audio.getNumSamples()<fftSize || audio.getNumChannels()<1 ||
+       !std::isfinite(sampleRate) || sampleRate<8000.0) return result;
+
+    juce::dsp::FFT fft(order);
+    juce::dsp::WindowingFunction<float> window(
+        fftSize, juce::dsp::WindowingFunction<float>::hann, false);
+    std::vector<float> frame(static_cast<size_t>(fftSize*2),0.0f);
+    std::array<double,12> chroma{};
+    const int channelCount=std::min(2,audio.getNumChannels());
+    const int frameCount=std::min(180,1+(audio.getNumSamples()-fftSize)/hop);
+    int usefulFrames=0;
+
+    for(int f=0;f<frameCount;++f) {
+        std::fill(frame.begin(),frame.end(),0.0f);
+        const int offset=f*hop;
+        for(int i=0;i<fftSize;++i) {
+            float sample=0.0f;
+            for(int c=0;c<channelCount;++c) sample+=audio.getSample(c,offset+i);
+            sample/=static_cast<float>(channelCount);
+            frame[static_cast<size_t>(i)]=sample;
+        }
+        window.multiplyWithWindowingTable(frame.data(),fftSize);
+        fft.performFrequencyOnlyForwardTransform(frame.data());
+        double energy=0.0;
+        for(int bin=2;bin<fftSize/2;++bin) {
+            const double frequency=static_cast<double>(bin)*sampleRate/fftSize;
+            if(frequency<55.0 || frequency>2100.0) continue;
+            const double magnitude=frame[static_cast<size_t>(bin)];
+            if(!std::isfinite(magnitude) || magnitude<=1.0e-8) continue;
+            const double midi=69.0+12.0*std::log2(frequency/440.0);
+            const int nearest=static_cast<int>(std::lround(midi));
+            const double cents=std::abs(midi-nearest);
+            if(cents>0.48) continue;
+            const int pitchClass=(nearest%12+12)%12;
+            const double weight=std::sqrt(magnitude);
+            chroma[static_cast<size_t>(pitchClass)]+=weight;
+            energy+=weight;
+        }
+        if(energy>1.0e-6) ++usefulFrames;
+    }
+
+    const double total=std::accumulate(chroma.begin(),chroma.end(),0.0);
+    if(usefulFrames<3 || total<1.0e-5) return result;
+    for(auto& value:chroma) value/=total;
+
+    float best=-2.0f, second=-2.0f;
+    int bestTonic=-1; bool bestMinor=false;
+    for(int tonic=0;tonic<12;++tonic) {
+        const float major=correlation(chroma,majorProfile,tonic);
+        const float minor=correlation(chroma,minorProfile,tonic);
+        for(const auto candidate : {std::pair<float,bool>{major,false},
+                                    std::pair<float,bool>{minor,true}}) {
+            if(candidate.first>best) {
+                second=best; best=candidate.first;
+                bestTonic=tonic; bestMinor=candidate.second;
+            } else if(candidate.first>second) second=candidate.first;
+        }
+    }
+    result.tonic=bestTonic;
+    result.minor=bestMinor;
+    result.confidence=juce::jlimit(0.0f,1.0f,(best-second)*2.5f);
+    if(best<0.05f || result.confidence<0.015f) result.tonic=-1;
+    return result;
+}
+
+void PitchShifter::prepare(double sr, int) {
+    sampleRate=juce::jlimit(8000.0,192000.0,sr);
+    reset();
+    setSemitones(0.0f);
+}
+
+void PitchShifter::reset() noexcept {
+    for(auto& channel:delay) channel.fill(0.0f);
+    writePosition={{0,0}};
+    phase={{0.0f,0.5f}};
+}
+
+void PitchShifter::setSemitones(float semitones) noexcept {
+    const float safe=juce::jlimit(-12.0f,12.0f,semitones);
+    ratio=std::pow(2.0f,safe/12.0f);
+    const float maxDelay=static_cast<float>(sampleRate*0.075);
+    phaseStep=juce::jlimit(0.0f,0.02f,std::abs(1.0f-ratio)/maxDelay);
+}
+
+void PitchShifter::process(juce::AudioBuffer<float>& buffer) noexcept {
+    const int channels=std::min(2,buffer.getNumChannels());
+    if(channels<1 || std::abs(ratio-1.0f)<1.0e-5f) return;
+    const float delayLength=static_cast<float>(sampleRate*0.075);
+    const float maxReadable=static_cast<float>(ringSize-4);
+    const float safeDelay=juce::jmin(delayLength,maxReadable);
+    const float direction=ratio>1.0f ? -1.0f : 1.0f;
+
+    for(int c=0;c<channels;++c) {
+        auto* samples=buffer.getWritePointer(c);
+        auto& ring=delay[static_cast<size_t>(c)];
+        int& write=writePosition[static_cast<size_t>(c)];
+        float& p=phase[static_cast<size_t>(c)];
+        for(int i=0;i<buffer.getNumSamples();++i) {
+            const float input=samples[i];
+            ring[static_cast<size_t>(write)]=std::isfinite(input)?input:0.0f;
+            const float p1=p;
+            float p2=p+0.5f; if(p2>=1.0f)p2-=1.0f;
+            const float d1=juce::jlimit(2.0f,safeDelay, direction<0.0f ? (1.0f-p1)*safeDelay : p1*safeDelay);
+            const float d2=juce::jlimit(2.0f,safeDelay, direction<0.0f ? (1.0f-p2)*safeDelay : p2*safeDelay);
+            auto read=[&](float d) noexcept {
+                float pos=static_cast<float>(write)-d;
+                while(pos<0.0f)pos+=static_cast<float>(ringSize);
+                const int index=static_cast<int>(pos);
+                const int next=(index+1)&(ringSize-1);
+                const float frac=pos-static_cast<float>(index);
+                return ring[static_cast<size_t>(index)]*(1.0f-frac)+ring[static_cast<size_t>(next)]*frac;
+            };
+            const float w1=0.5f-0.5f*std::cos(juce::MathConstants<float>::twoPi*p1);
+            const float w2=0.5f-0.5f*std::cos(juce::MathConstants<float>::twoPi*p2);
+            const float sum=juce::jmax(1.0e-5f,w1+w2);
+            samples[i]=(read(d1)*w1+read(d2)*w2)/sum;
+            p+=phaseStep;
+            if(p>=1.0f)p-=1.0f;
+            write=(write+1)&(ringSize-1);
+        }
+    }
+}
+}
