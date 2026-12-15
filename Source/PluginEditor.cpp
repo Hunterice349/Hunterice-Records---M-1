@@ -105,14 +105,19 @@ void HuntericeRecordsM1AudioProcessorEditor::M1ButtonLookAndFeel::drawButtonBack
  juce::Graphics&g,juce::Button&button,const juce::Colour&,bool hovered,bool down){
  const float width=static_cast<float>(button.getWidth()),height=static_cast<float>(button.getHeight());
  auto face=juce::Rectangle<float>(2.0f,2.0f,width-4.0f,height-5.0f);
- const float pressOffset=down?2.0f:0.0f;
+ const float animated=static_cast<float>(button.getProperties()
+     .getWithDefault("m1PressDepth",0.0).toDouble());
+ const float depth=juce::jlimit(0.0f,1.0f,juce::jmax(animated,down?1.0f:0.0f));
+ const float pressOffset=2.0f*depth;
  g.setColour(juce::Colour(0xa9000000));g.fillRoundedRectangle(face.translated(0.0f,3.0f),7.0f);
  auto raised=face.translated(0.0f,pressOffset);
- juce::ColourGradient gradient(down?juce::Colour(0xff101820):juce::Colour(0xff293944),0.0f,0.0f,
-                               down?juce::Colour(0xff0a1117):juce::Colour(0xff18252d),0.0f,height,false);
+ const auto top=juce::Colour(0xff293944).interpolatedWith(juce::Colour(0xff101820),depth);
+ const auto bottom=juce::Colour(0xff18252d).interpolatedWith(juce::Colour(0xff0a1117),depth);
+ juce::ColourGradient gradient(top,0.0f,0.0f,bottom,0.0f,height,false);
  g.setGradientFill(gradient);g.fillRoundedRectangle(raised,7.0f);
- g.setColour(hovered?juce::Colour(0xff79dfff):juce::Colour(0xff536c79));
- g.drawRoundedRectangle(raised.reduced(0.5f),7.0f,down?1.5f:1.0f);
+ const auto outline=hovered?juce::Colour(0xff79dfff):juce::Colour(0xff536c79);
+ g.setColour(outline);
+ g.drawRoundedRectangle(raised.reduced(0.5f),7.0f,1.0f+0.5f*depth);
 }
 void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
  if(!image.isValid()||getWidth()<=0||getHeight()<=0)return;
