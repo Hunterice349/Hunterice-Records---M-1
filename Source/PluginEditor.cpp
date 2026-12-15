@@ -45,10 +45,11 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   screen->setTooltip("Detected tempo is analysed on import. Click to set target BPM (60–200); arrows adjust by 0.1 BPM.");
   screen->onEditorHide=[this,deck,screen]{
    auto t=screen->getText().trim().replace(",",".");
-   const bool hasDigits=t.containsAnyOf("0123456789");
-   const bool validDecimal=t.retainCharacters(".").length()<=1;
-   if(t.isNotEmpty() && hasDigits && validDecimal
-      && t.containsOnly("0123456789+-."))
+   const auto numericBody=(t.startsWithChar('+')||t.startsWithChar('-'))?t.substring(1):t;
+   const bool hasDigits=numericBody.containsAnyOf("0123456789");
+   const bool validDecimal=numericBody.retainCharacters(".").length()<=1;
+   if(numericBody.isNotEmpty() && hasDigits && validDecimal
+      && numericBody.containsOnly("0123456789."))
     proc.setBpm(deck,t.getDoubleValue());
    screen->setText(juce::String(proc.getBpm(deck),1),juce::dontSendNotification);
   };
