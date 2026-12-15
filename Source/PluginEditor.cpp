@@ -1,20 +1,168 @@
 #include "PluginEditor.h"
-namespace{juce::Image image(const char*p,int n){return juce::ImageCache::getFromMemory(p,size_t(n));}void style(juce::Button&b){b.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff111316));b.setColour(juce::TextButton::textColourOffId,juce::Colours::white);}constexpr float W=1376,H=768;}
-HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(HuntericeRecordsM1AudioProcessor&p):AudioProcessorEditor(&p),proc(p),chassis(image(M1Assets::Case_jpg,M1Assets::Case_jpgSize)),duArt(image(M1Assets::ButtonDU_png,M1Assets::ButtonDU_pngSize)),color(image(M1Assets::KnobColor_png,M1Assets::KnobColor_pngSize)),scratch(image(M1Assets::KnobScratch_png,M1Assets::KnobScratch_pngSize)),mixA(image(M1Assets::KnobMixA_png,M1Assets::KnobMixA_pngSize)),panA(image(M1Assets::KnobPanA_png,M1Assets::KnobPanA_pngSize)),mixB(image(M1Assets::KnobMixB_png,M1Assets::KnobMixB_pngSize)),panB(image(M1Assets::KnobPanB_png,M1Assets::KnobPanB_pngSize)),waveA(p,0),waveB(p,1){
- setSize(1376,768);setResizable(true,true);setResizeLimits(1032,576,2064,1152);getConstrainer()->setFixedAspectRatio(W/H);panA.setRange(-1,1,.001);panB.setRange(-1,1,.001);
- for(auto*c:std::array<juce::Component*,8>{&color,&scratch,&mixA,&panA,&mixB,&panB,&waveA,&waveB})addAndMakeVisible(c);
- for(auto*b:std::array<juce::TextButton*,8>{&loadA,&loadB,&downA,&upA,&downB,&upB,&mkA,&mkB}){style(*b);addAndMakeVisible(b);}
- du.setImages(false,true,true,duArt,1,juce::Colours::transparentBlack,duArt,.9f,juce::Colours::transparentBlack,duArt,.8f,juce::Colours::transparentBlack);addAndMakeVisible(du);
- for(auto*l:std::array<juce::Label*,3>{&bpmA,&bpmB,&status}){l->setJustificationType(juce::Justification::centred);l->setColour(juce::Label::textColourId,juce::Colours::white);addAndMakeVisible(l);}bpmA.setColour(juce::Label::textColourId,juce::Colour(0xff65d9ff));bpmB.setColour(juce::Label::textColourId,juce::Colour(0xff65d9ff));
- const char*ids[]={"color","scratch","mixA","panA","mixB","panB"};juce::Slider*sl[]={&color,&scratch,&mixA,&panA,&mixB,&panB};for(int i=0;i<6;++i)attach[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.parameters,ids[i],*sl[i]);
- loadA.onClick=[this]{choose(0);};loadB.onClick=[this]{choose(1);};downA.onClick=[this]{proc.adjustBpm(0,-.1);};upA.onClick=[this]{proc.adjustBpm(0,.1);};downB.onClick=[this]{proc.adjustBpm(1,-.1);};upB.onClick=[this]{proc.adjustBpm(1,.1);};
- mkA.onClick=[this]{statusText("Match Key DSP is not enabled yet.");};mkB.onClick=[this]{statusText("Match Key DSP is not enabled yet.");};du.onClick=[this]{statusText("DU stem separation is not enabled yet.");};statusText("M-1 READY — load both tracks.");startTimerHz(24);
+
+namespace {
+juce::Image image(const char*p,int n){return juce::ImageCache::getFromMemory(p,size_t(n));}
+void style(juce::Button&b){
+ b.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff111316));
+ b.setColour(juce::TextButton::textColourOffId,juce::Colours::white);
+ b.setColour(juce::TextButton::textColourOnId,juce::Colour(0xff75dcff));
 }
-void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics&g){if(!image.isValid())return;float v=float((getValue()-getMinimum())/juce::jmax(.0001,getMaximum()-getMinimum())),a=juce::jmap(v,-2.35619f,2.35619f),s=juce::jmin(getWidth()/float(image.getWidth()),getHeight()/float(image.getHeight()));auto t=juce::AffineTransform::translation(-image.getWidth()*.5f,-image.getHeight()*.5f).scaled(s,s).rotated(a).translated(getWidth()*.5f,getHeight()*.5f);g.drawImageTransformed(image,t,false);}
-void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){auto r=getLocalBounds().toFloat();g.setColour(juce::Colour(0xff03060b).withAlpha(.3f));g.fillRect(r);auto t=proc.getTrack(index);if(!t||t->peaks.empty()){g.setColour(juce::Colours::silver);g.drawFittedText(index==0?"LOAD TRACK A":"LOAD TRACK B",getLocalBounds(),juce::Justification::centred,1);return;}float h=index==0?.57f:.78f;h=std::fmod(h+proc.parameters.getRawParameterValue("color")->load()*.4f,1.0f);g.setColour(juce::Colour::fromHSV(h,.9f,1,1));float cy=r.getCentreY(),hh=r.getHeight()*.43f;juce::Path p;for(size_t i=0;i<t->peaks.size();++i){float x=r.getX()+r.getWidth()*i/(t->peaks.size()-1),y=t->peaks[i]*hh;p.startNewSubPath(x,cy-y);p.lineTo(x,cy+y);}g.strokePath(p,juce::PathStrokeType(1.2f));}
-void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseDown(const juce::MouseEvent&e){auto t=proc.getTrack(index);if(t&&getWidth()>0)proc.seek(index,e.position.x/getWidth()*t->audio.getNumSamples()/t->rate);}
-void HuntericeRecordsM1AudioProcessorEditor::paint(juce::Graphics&g){g.fillAll(juce::Colours::black);if(chassis.isValid())g.drawImage(chassis,getLocalBounds().toFloat(),juce::RectanglePlacement::stretchToFit);}
-void HuntericeRecordsM1AudioProcessorEditor::resized(){float sx=getWidth()/W,sy=getHeight()/H;auto b=[&](juce::Component&c,float x,float y,float w,float h){c.setBounds(juce::roundToInt(x*sx),juce::roundToInt(y*sy),juce::roundToInt(w*sx),juce::roundToInt(h*sy));};b(color,385,94,104,104);b(scratch,881,94,104,104);b(waveA,190,286,465,171);b(waveB,720,286,465,171);b(loadA,185,525,72,64);b(bpmA,267,530,76,52);b(downA,350,528,42,58);b(upA,398,528,42,58);b(mkA,448,525,70,64);b(loadB,842,525,72,64);b(bpmB,924,530,76,52);b(downB,1007,528,42,58);b(upB,1055,528,42,58);b(mkB,1105,525,70,64);b(mixA,193,615,86,86);b(panA,397,615,86,86);b(mixB,842,615,86,86);b(panB,1048,615,86,86);b(du,620,526,142,142);b(status,470,732,440,20);}
-void HuntericeRecordsM1AudioProcessorEditor::choose(int i){chooser=std::make_unique<juce::FileChooser>("Load audio",juce::File(),"*.wav;*.mp3;*.flac;*.aif;*.aiff;*.ogg;*.m4a");juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe,i](const juce::FileChooser&c){if(!safe)return;auto f=c.getResult();if(f==juce::File())return;safe->proc.loadTrackAsync(i,f,[safe,name=f.getFileName()](bool ok,juce::String e){if(safe)safe->statusText(ok?"LOADED: "+name:"LOAD FAILED: "+e);});});}
+constexpr float W=1376,H=768;
+}
+
+HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(HuntericeRecordsM1AudioProcessor&p)
+ :AudioProcessorEditor(&p),proc(p),
+  chassis(image(M1Assets::Case_jpg,M1Assets::Case_jpgSize)),
+  duArt(image(M1Assets::ButtonDU_png,M1Assets::ButtonDU_pngSize)),
+  color(image(M1Assets::KnobColor_png,M1Assets::KnobColor_pngSize)),
+  scratch(image(M1Assets::KnobScratch_png,M1Assets::KnobScratch_pngSize)),
+  mixA(image(M1Assets::KnobMixA_png,M1Assets::KnobMixA_pngSize)),
+  panA(image(M1Assets::KnobPanA_png,M1Assets::KnobPanA_pngSize)),
+  mixB(image(M1Assets::KnobMixB_png,M1Assets::KnobMixB_pngSize)),
+  panB(image(M1Assets::KnobPanB_png,M1Assets::KnobPanB_pngSize)),
+  waveA(p,0),waveB(p,1){
+ setSize(1376,768);setResizable(true,true);setResizeLimits(1032,576,2064,1152);getConstrainer()->setFixedAspectRatio(W/H);
+ panA.setRange(-1,1,.001);panB.setRange(-1,1,.001);
+ for(auto*c:std::array<juce::Component*,8>{&color,&scratch,&mixA,&panA,&mixB,&panB,&waveA,&waveB})addAndMakeVisible(c);
+ for(auto*b:std::array<juce::TextButton*,8>{&dButtonA,&dButtonB,&downA,&upA,&downB,&upB,&mkA,&mkB}){style(*b);addAndMakeVisible(b);}
+ dButtonA.setTooltip("Open Deck A processing rack");dButtonB.setTooltip("Open Deck B processing rack");
+ du.setImages(false,true,true,duArt,1,juce::Colours::transparentBlack,duArt,.9f,juce::Colours::transparentBlack,duArt,.8f,juce::Colours::transparentBlack);addAndMakeVisible(du);
+ for(auto*l:std::array<juce::Label*,3>{&bpmA,&bpmB,&status}){
+  l->setJustificationType(juce::Justification::centred);l->setColour(juce::Label::textColourId,juce::Colours::white);addAndMakeVisible(l);
+ }
+ bpmA.setColour(juce::Label::textColourId,juce::Colour(0xff65d9ff));bpmB.setColour(juce::Label::textColourId,juce::Colour(0xff65d9ff));
+ const char*ids[]={"color","scratch","mixA","panA","mixB","panB"};
+ juce::Slider*sl[]={&color,&scratch,&mixA,&panA,&mixB,&panB};
+ for(int i=0;i<6;++i)attach[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.parameters,ids[i],*sl[i]);
+
+ dPanel.setVisible(false);addAndMakeVisible(dPanel);dPanel.setAlwaysOnTop(true);
+ dTitle.setText("DECK PROCESSING",juce::dontSendNotification);
+ dTitle.setColour(juce::Label::textColourId,juce::Colour(0xffe9f4fb));
+ dTitle.setFont(juce::Font(19.0f,juce::Font::bold));dPanel.addAndMakeVisible(dTitle);
+ style(dClose);dPanel.addAndMakeVisible(dClose);dClose.onClick=[this]{hideDPanel();};
+ dEnableToggle.setColour(juce::ToggleButton::textColourId,juce::Colours::white);
+ dAutoToggle.setColour(juce::ToggleButton::textColourId,juce::Colours::white);
+ dPanel.addAndMakeVisible(dEnableToggle);dPanel.addAndMakeVisible(dAutoToggle);
+ const std::array<juce::String,7>names={"COMP THRESHOLD","COMP RATIO","EQ LOW","EQ MID","EQ HIGH","LIMITER CEILING","TRANSIENT"};
+ for(size_t i=0;i<dSliders.size();++i){
+  dLabels[i].setText(names[i],juce::dontSendNotification);
+  dLabels[i].setColour(juce::Label::textColourId,juce::Colour(0xffb7c8d4));
+  dLabels[i].setFont(juce::Font(11.0f,juce::Font::bold));
+  dPanel.addAndMakeVisible(dLabels[i]);
+  dSliders[i].setSliderStyle(juce::Slider::LinearHorizontal);
+  dSliders[i].setTextBoxStyle(juce::Slider::TextBoxRight,false,64,22);
+  dSliders[i].setColour(juce::Slider::trackColourId,juce::Colour(0xff58b9db));
+  dSliders[i].setColour(juce::Slider::thumbColourId,juce::Colour(0xffe7f7ff));
+  dSliders[i].setColour(juce::Slider::textBoxTextColourId,juce::Colours::white);
+  dSliders[i].setColour(juce::Slider::textBoxBackgroundColourId,juce::Colour(0xff151b22));
+  dSliders[i].setColour(juce::Slider::textBoxOutlineColourId,juce::Colour(0xff354956));
+  dPanel.addAndMakeVisible(dSliders[i]);
+ }
+ dButtonA.onClick=[this]{showDPanel(0);};dButtonB.onClick=[this]{showDPanel(1);};
+ waveA.setOnEmptyClick([this]{choose(0);});waveB.setOnEmptyClick([this]{choose(1);});
+ downA.onClick=[this]{proc.adjustBpm(0,-.1);};upA.onClick=[this]{proc.adjustBpm(0,.1);};
+ downB.onClick=[this]{proc.adjustBpm(1,-.1);};upB.onClick=[this]{proc.adjustBpm(1,.1);};
+ mkA.onClick=[this]{statusText("Match Key DSP is not enabled yet.");};
+ mkB.onClick=[this]{statusText("Match Key DSP is not enabled yet.");};
+ du.onClick=[this]{statusText("DU stem separation is not enabled yet.");};
+ statusText("M-1 READY — click a deck screen to load audio.");startTimerHz(24);
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics&g){
+ if(!image.isValid())return;
+ const float v=float((getValue()-getMinimum())/juce::jmax(.0001,getMaximum()-getMinimum()));
+ const float a=juce::jmap(v,-2.35619f,2.35619f);
+ const float s=juce::jmin(getWidth()/float(image.getWidth()),getHeight()/float(image.getHeight()));
+ auto t=juce::AffineTransform::translation(-image.getWidth()*.5f,-image.getHeight()*.5f)
+  .scaled(s,s).rotated(a).translated(getWidth()*.5f,getHeight()*.5f);
+ g.drawImageTransformed(image,t,false);
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
+ auto r=getLocalBounds().toFloat();
+ g.setColour(juce::Colour(0xff03060b).withAlpha(.3f));g.fillRect(r);
+ auto t=proc.getTrack(index);
+ if(!t||t->peaks.empty()){
+  g.setColour(juce::Colours::silver);
+  g.drawFittedText(index==0?"LOAD TRACK A":"LOAD TRACK B",getLocalBounds(),juce::Justification::centred,1);
+  return;
+ }
+ float h=index==0?.57f:.78f;
+ h=std::fmod(h+proc.parameters.getRawParameterValue("color")->load()*.4f,1.0f);
+ g.setColour(juce::Colour::fromHSV(h,.9f,1,1));
+ const float cy=r.getCentreY(),hh=r.getHeight()*.43f;juce::Path p;
+ for(size_t i=0;i<t->peaks.size();++i){
+  const float x=r.getX()+r.getWidth()*i/(t->peaks.size()-1),y=t->peaks[i]*hh;
+  p.startNewSubPath(x,cy-y);p.lineTo(x,cy+y);
+ }
+ g.strokePath(p,juce::PathStrokeType(1.2f));
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseDown(const juce::MouseEvent&e){
+ auto t=proc.getTrack(index);
+ if(!t){if(onEmptyClick)onEmptyClick();return;}
+ if(getWidth()>0)proc.seek(index,e.position.x/getWidth()*t->audio.getNumSamples()/t->rate);
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::RackPanel::paint(juce::Graphics&g){
+ auto r=getLocalBounds().toFloat();
+ g.setColour(juce::Colour(0xf20a1118));g.fillRoundedRectangle(r,13.0f);
+ g.setColour(juce::Colour(0xff4c7184));g.drawRoundedRectangle(r.reduced(1.0f),13.0f,1.4f);
+ g.setColour(juce::Colour(0x2244c5ec));g.fillRoundedRectangle(r.reduced(5.0f).removeFromTop(48.0f),8.0f);
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::paint(juce::Graphics&g){
+ g.fillAll(juce::Colours::black);
+ if(chassis.isValid())g.drawImage(chassis,getLocalBounds().toFloat(),juce::RectanglePlacement::stretchToFit);
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::resized(){
+ const float sx=getWidth()/W,sy=getHeight()/H;
+ auto b=[&](juce::Component&c,float x,float y,float w,float h){
+  c.setBounds(juce::roundToInt(x*sx),juce::roundToInt(y*sy),juce::roundToInt(w*sx),juce::roundToInt(h*sy));
+ };
+ b(color,385,94,104,104);b(scratch,881,94,104,104);
+ b(waveA,190,286,465,171);b(waveB,720,286,465,171);
+ b(dButtonA,185,525,72,64);b(bpmA,267,530,76,52);b(downA,350,528,42,58);b(upA,398,528,42,58);b(mkA,448,525,70,64);
+ b(dButtonB,842,525,72,64);b(bpmB,924,530,76,52);b(downB,1007,528,42,58);b(upB,1055,528,42,58);b(mkB,1105,525,70,64);
+ b(mixA,193,615,86,86);b(panA,397,615,86,86);b(mixB,842,615,86,86);b(panB,1048,615,86,86);
+ b(du,620,526,142,142);b(status,470,732,440,20);
+ b(dPanel,430,155,516,420);
+ dTitle.setBounds(18,12,430,34);dClose.setBounds(466,10,34,32);
+ dEnableToggle.setBounds(20,54,180,28);dAutoToggle.setBounds(220,54,180,28);
+ for(int i=0;i<7;++i){const int y=99+i*43;dLabels[size_t(i)].setBounds(22,y,142,27);dSliders[size_t(i)].setBounds(166,y,326,29);}
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::bindDPanel(int deck){
+ selectedDeck=deck;const juce::String suffix=deck==0?"A":"B";
+ dAttachments={};
+ dEnableAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(proc.parameters,"dEnable"+suffix,dEnableToggle);
+ dAutoAttachment=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(proc.parameters,"dAuto"+suffix,dAutoToggle);
+ const std::array<juce::String,7>ids={"dThreshold","dRatio","dLow","dMid","dHigh","dLimit","dTransient"};
+ for(size_t i=0;i<ids.size();++i)
+  dAttachments[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(proc.parameters,ids[i]+suffix,dSliders[i]);
+ dTitle.setText("DECK "+suffix+"  /  D PROCESSING RACK",juce::dontSendNotification);
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::showDPanel(int deck){
+ bindDPanel(deck);dPanel.setVisible(true);dPanel.toFront(true);statusText("D RACK — "+juce::String(deck==0?"DECK A":"DECK B"));
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::hideDPanel(){dPanel.setVisible(false);statusText("M-1 READY");}
+
+void HuntericeRecordsM1AudioProcessorEditor::choose(int i){
+ chooser=std::make_unique<juce::FileChooser>("Load audio",juce::File(),"*.wav;*.mp3;*.flac;*.aif;*.aiff;*.ogg;*.m4a");
+ juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
+ chooser->launchAsync(juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles,[safe,i](const juce::FileChooser&c){
+  if(!safe)return;auto f=c.getResult();if(f==juce::File())return;
+  safe->proc.loadTrackAsync(i,f,[safe,name=f.getFileName()](bool ok,juce::String e){
+   if(safe)safe->statusText(ok?"LOADED: "+name:"LOAD FAILED: "+e);
+  });
+ });
+}
+
 void HuntericeRecordsM1AudioProcessorEditor::statusText(juce::String s){status.setText(s,juce::dontSendNotification);}
-void HuntericeRecordsM1AudioProcessorEditor::timerCallback(){proc.collectRetired();bpmA.setText(juce::String(proc.getBpm(0),1),juce::dontSendNotification);bpmB.setText(juce::String(proc.getBpm(1),1),juce::dontSendNotification);repaint();}
+void HuntericeRecordsM1AudioProcessorEditor::timerCallback(){
+ proc.collectRetired();bpmA.setText(juce::String(proc.getBpm(0),1),juce::dontSendNotification);
+ bpmB.setText(juce::String(proc.getBpm(1),1),juce::dontSendNotification);repaint();
+}
