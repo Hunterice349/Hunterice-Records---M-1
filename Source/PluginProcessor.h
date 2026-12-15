@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <vector>
+
 class HuntericeRecordsM1AudioProcessor final : public juce::AudioProcessor {
 public:
  using juce::AudioProcessor::processBlock;
@@ -27,11 +28,17 @@ public:
  void adjustBpm(int,double); double getBpm(int) const; void seek(int,double); double position(int) const; void collectRetired();
  static juce::AudioProcessorValueTreeState::ParameterLayout makeParameters();
 private:
+ struct DState {
+  float low180[2]{}, low4k[2]{}, compEnvelope[2]{}, limiterEnvelope[2]{}, transientEnvelope[2]{};
+  float thresholdDb=-18.0f, ratio=2.2f, lowDb=0.0f, midDb=0.0f, highDb=0.0f, ceilingDb=-1.0f, transient=0.0f;
+ };
+ static void processD(DState&,float&,float&,double,float,float,float,float,float,float,float) noexcept;
  void restorePath(int,juce::String);
  std::shared_ptr<Track> a,b; std::vector<std::shared_ptr<Track>> retired; std::mutex retiredMutex;
  juce::ThreadPool imports{1};
  std::atomic<double> bpmA{120.0},bpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0};
  double rate=48000.0, fallbackTime=0.0;
  juce::SmoothedValue<float> gainA,gainB,panA,panB;
+ DState dStateA,dStateB;
  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HuntericeRecordsM1AudioProcessor)
 };
