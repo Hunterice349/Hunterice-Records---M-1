@@ -53,12 +53,20 @@ KeyResult detectKey(const juce::AudioBuffer<float>& audio, double sampleRate) {
     std::vector<float> frame(static_cast<size_t>(fftSize*2),0.0f);
     std::array<double,12> chroma{};
     const int channelCount=std::min(2,audio.getNumChannels());
-    const int frameCount=std::min(180,1+(audio.getNumSamples()-fftSize)/hop);
+    const int availableFrames=1+(audio.getNumSamples()-fftSize)/hop;
+    const int frameCount=std::min(180,availableFrames);
+    // Analyse the whole track, not only its opening seconds. When the input is
+    // longer than the frame budget, distribute FFT windows evenly over time.
+    // This avoids missing the key when an intro is silent, percussive, or atonal.
+    const int lastOffset=audio.getNumSamples()-fftSize;
+    const double frameStride=frameCount>1
+        ? static_cast<double>(lastOffset)/static_cast<double>(frameCount-1)
+        : 0.0;
     int usefulFrames=0;
 
     for(int f=0;f<frameCount;++f) {
         std::fill(frame.begin(),frame.end(),0.0f);
-        const int offset=f*hop;
+        const int offset=juce::jlimit(0,lastOffset,static_cast<int>(std::lround(frameStride*f)));
         for(int i=0;i<fftSize;++i) {
             float sample=0.0f;
             for(int c=0;c<channelCount;++c) sample+=audio.getSample(c,offset+i);
