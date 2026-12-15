@@ -123,9 +123,9 @@ private:
  AnimatedTextButton stemClose{"×"};
  std::array<juce::Slider,4> stemSliders;
  std::array<juce::Label,4> stemLabels;
- std::array<juce::ToggleButton,4> stemMuteButtons;
+ std::array<juce::ToggleButton,4> stemMuteButtons,stemSoloButtons;
  std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>,4> stemAttachments;
- std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>,4> stemMuteAttachments;
+ std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>,4> stemMuteAttachments,stemSoloAttachments;
  int stemDeck=0;
  juce::Label dTitle;
  juce::ToggleButton dEnableToggle{"PROCESSING ON"},dAutoToggle{"AUTO MODE"};
