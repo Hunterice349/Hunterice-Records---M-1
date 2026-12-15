@@ -45,7 +45,7 @@ private:
   float thresholdDb=-18.0f, ratio=2.2f, lowDb=0.0f, midDb=0.0f, highDb=0.0f, ceilingDb=-1.0f, transient=0.0f, autoEnvelope=0.0f;
  };
  static void processD(DState&,float&,float&,double,float,float,float,float,float,float,float,bool) noexcept;
- void restorePath(int,juce::String,double targetBpm=0.0);
+ void restorePath(int,juce::String,double targetBpm=0.0,juce::String stemPath={});
  void applyMatchKey(int,const m1::KeyResult&,const m1::KeyResult&);
  std::shared_ptr<Track> a,b;
  std::shared_ptr<const StemSet> stemsA,stemsB;
