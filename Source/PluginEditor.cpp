@@ -31,13 +31,14 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   l->setJustificationType(juce::Justification::centred);l->setColour(juce::Label::textColourId,juce::Colours::white);addAndMakeVisible(l);
  }
  for(int deck=0;deck<2;++deck){
-  auto&screen=deck==0?bpmA:bpmB;
-  screen.setEditable(true,false,false);
-  screen.setTooltip("Click the BPM display to type a value (60–200)");
-  screen.onTextChange=[this,deck,&screen]{
-   auto t=screen.getText().trim().replace(",",".");
-   if(t.isNotEmpty())proc.setBpm(deck,t.getDoubleValue());
-   screen.setText(juce::String(proc.getBpm(deck),1),juce::dontSendNotification);
+  auto*screen=deck==0?&bpmA:&bpmB;
+  screen->setEditable(true,false,false);
+  screen->setTooltip("Click the BPM display to type a value (60–200)");
+  screen->onTextChange=[this,deck,screen]{
+   auto t=screen->getText().trim().replace(",",".");
+   if(t.isNotEmpty()&&t.containsOnly("0123456789+-."))
+    proc.setBpm(deck,t.getDoubleValue());
+   screen->setText(juce::String(proc.getBpm(deck),1),juce::dontSendNotification);
   };
  }
  bpmA.setColour(juce::Label::textColourId,juce::Colour(0xff65d9ff));bpmB.setColour(juce::Label::textColourId,juce::Colour(0xff65d9ff));
