@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "ScratchPlayback.h"
 #include <cmath>
 #include <algorithm>
 #include <numeric>
@@ -7,12 +8,7 @@
 
 namespace {
 float readSample(const juce::AudioBuffer<float>& b,int c,double p) noexcept {
- const int n=b.getNumSamples(); if(n<1)return 0.0f;
- p=std::fmod(std::max(0.0,p),double(n));
- const int x=int(p),y=(x+1)%n,cx=juce::jlimit(0,b.getNumChannels()-1,c);
- const float f=float(p-x); const auto*d=b.getReadPointer(cx);
- const float v=d[x]+(d[y]-d[x])*f;
- return std::isfinite(v)?v:0.0f;
+ return m1::scratch::readWrappedSample(b,c,p);
 }
 class M1Import final:public juce::ThreadPoolJob{
 public:
