@@ -446,7 +446,7 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
   safe->proc.loadStemSetAsync(deck,folder,[safe,deck,sourceTrack,sourcePath,message](bool loaded,juce::String error){
    if(!safe)return;
    const auto latestTrack=safe->proc.getTrack(deck);
-   if(!latestTrack||latestTrack->path!=sourcePath){
+   if(!latestTrack||latestTrack!=sourceTrack){
     safe->statusText("DU STEM LOAD CANCELLED — deck source changed.");
     return;
    }
