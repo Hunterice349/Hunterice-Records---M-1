@@ -11,9 +11,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import wave
 
 MODEL_NAME = "htdemucs"
@@ -23,6 +25,50 @@ STEMS = ("drums", "bass", "other", "vocals")
 
 class SeparationError(RuntimeError):
     pass
+
+
+class SeparationCancelled(SeparationError):
+    pass
+
+
+def terminate_process_tree(process: subprocess.Popen) -> None:
+    """Stop Demucs and any descendants without leaving background workers."""
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        # taskkill /T includes descendants; Popen.kill is a fallback if taskkill
+        # is unavailable in a restricted Windows environment.
+        try:
+            subprocess.run(
+                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                check=False, timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            try:
+                process.kill()
+            except OSError:
+                pass
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            return
+        except OSError:
+            try:
+                process.terminate()
+            except OSError:
+                pass
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, OSError):
+                try:
+                    process.kill()
+                except OSError:
+                    pass
 
 
 def validate_wav(path: Path) -> tuple[int, int, int]:
@@ -86,7 +132,8 @@ def validate_stem_set(stem_dir: Path, expected_duration_seconds: float | None = 
     return {"channels": reference[0], "sample_rate": reference[1], "frames": reference[2]}
 
 def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
-                   python_executable: str = sys.executable) -> dict:
+                   python_executable: str = sys.executable,
+                   cancel_file: Path | None = None) -> dict:
     input_wav = input_wav.resolve()
     output_dir = output_dir.resolve()
     model_dir = model_dir.resolve()
@@ -120,15 +167,32 @@ def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
         env = os.environ.copy()
         env["HF_HUB_OFFLINE"] = "1"
         env["TRANSFORMERS_OFFLINE"] = "1"
+        if cancel_file is not None and cancel_file.exists():
+            raise SeparationCancelled("DU separation cancelled before Demucs started.")
         try:
-            result = subprocess.run(
-                command, check=False, capture_output=True, text=True, env=env
+            process = subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, env=env,
+                start_new_session=(os.name != "nt"),
+                creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0),
             )
         except OSError as exc:
             raise SeparationError(f"Could not launch offline Demucs: {exc}") from exc
-        if result.returncode != 0:
-            details = (result.stderr or result.stdout or "Demucs returned an error").strip()
-            raise SeparationError(f"Demucs failed (exit {result.returncode}): {details[-4000:]}")
+
+        # communicate(timeout) continues draining both pipes on every poll,
+        # avoiding the pipe-capacity deadlock that a wait-only loop can cause.
+        while True:
+            try:
+                stdout, stderr = process.communicate(timeout=0.25)
+                break
+            except subprocess.TimeoutExpired:
+                if cancel_file is not None and cancel_file.exists():
+                    terminate_process_tree(process)
+                    stdout, stderr = process.communicate()
+                    raise SeparationCancelled("DU separation cancelled; Demucs process tree stopped.")
+        if process.returncode != 0:
+            details = (stderr or stdout or "Demucs returned an error").strip()
+            raise SeparationError(f"Demucs failed (exit {process.returncode}): {details[-4000:]}")
 
         source_stems = staging_dir / MODEL_NAME / input_wav.stem
         missing = [stem for stem in STEMS if not (source_stems / f"{stem}.wav").is_file()]
@@ -178,9 +242,20 @@ def main() -> int:
                         help="Python executable with Demucs installed")
     parser.add_argument("--log-file", type=Path,
                         help="Optional file for concise failure diagnostics")
+    parser.add_argument("--cancel-file", type=Path,
+                        help="Optional marker file used to cancel Demucs and its child processes")
     args = parser.parse_args()
     try:
-        manifest = run_separation(args.input, args.output, args.model_dir, args.python)
+        manifest = run_separation(args.input, args.output, args.model_dir, args.python,
+                                  args.cancel_file)
+    except SeparationCancelled as exc:
+        message = f"M1-DU-CANCELLED: {exc}"
+        if args.log_file is not None:
+            try:
+                args.log_file.write_text(message, encoding="utf-8")
+            except OSError:
+                pass
+        return 3
     except SeparationError as exc:
         message = f"M1-DU-ERROR: {exc}"
         if args.log_file is not None:
