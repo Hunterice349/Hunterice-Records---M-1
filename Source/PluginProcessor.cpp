@@ -671,8 +671,13 @@ void HuntericeRecordsM1AudioProcessor::getStateInformation(juce::MemoryBlock&d){
 }
 void HuntericeRecordsM1AudioProcessor::restorePath(int i,juce::String p,double targetBpm,juce::String stemPath){
  if(p.isNotEmpty()){
-  loadTrackAsync(i,juce::File(p),[this,i,targetBpm,stemPath](bool ok,juce::String){
+  loadTrackAsync(i,juce::File(p),[this,i,p,targetBpm,stemPath](bool ok,juce::String){
    if(!ok)return;
+   // State restoration is asynchronous. A user may load a different track
+   // before this callback is dispatched; never apply the saved BPM or stems
+   // to that replacement deck.
+   const auto restoredTrack=getTrack(i);
+   if(!restoredTrack||restoredTrack->path!=p)return;
    if(targetBpm>=60.0)setBpm(i,targetBpm);
    if(stemPath.isNotEmpty())loadStemSetAsync(i,juce::File(stemPath),{});
   });
