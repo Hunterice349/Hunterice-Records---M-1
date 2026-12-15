@@ -489,7 +489,7 @@ void HuntericeRecordsM1AudioProcessor::loadStemSetAsync(int i,const juce::File& 
  if(i<0||i>1){if(cb)cb(false,"Invalid deck selection.");return;}
  const auto source=getTrack(i);
  if(!source){if(cb)cb(false,"Load audio into the selected deck before loading stems.");return;}
- imports.addJob(new M1StemImport(*this,i,folder,source->path,std::move(cb)),true);
+ imports.addJob(new M1StemImport(*this,i,folder,source,std::move(cb)),true);
 }
 void HuntericeRecordsM1AudioProcessor::loadTrackAsync(int i,const juce::File&f,std::function<void(bool,juce::String)>cb){imports.addJob(new M1Import(*this,i,f,std::move(cb)),true);}
 void HuntericeRecordsM1AudioProcessor::separateTrackAsync(
