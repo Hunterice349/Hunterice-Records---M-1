@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include <cstdlib>
 
 namespace {
 juce::Image image(const char*p,int n){return juce::ImageCache::getFromMemory(p,size_t(n));}
@@ -37,11 +38,15 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  for(int deck=0;deck<2;++deck){
   auto*screen=deck==0?&bpmA:&bpmB;
   screen->setEditable(true,false,false);
-  screen->setTooltip("Detected tempo is analysed on import. Click to set target BPM (60–200); arrows adjust by 0.1 BPM.");
+  screen->setTooltip("Detected tempo is analysed on import. Click to set target BPM (30–300); each deck is independent. Arrows adjust by 0.1 BPM.");
   screen->onEditorHide=[this,deck,screen]{
-   auto t=screen->getText().trim().replace(",",".");
-   if(t.isNotEmpty() && t.containsOnly("0123456789+-."))
-    proc.setBpm(deck,t.getDoubleValue());
+   auto t=screen->getText().trim().replace(",","\.");
+   const auto textValue=t.toStdString();
+   char* end=nullptr;
+   const double value=std::strtod(textValue.c_str(),&end);
+   if(end!=textValue.c_str() && end!=nullptr && *end=='\\0' &&
+      std::isfinite(value) && value>=30.0 && value<=300.0)
+    proc.setBpm(deck,value);
    screen->setText(juce::String(proc.getBpm(deck),1),juce::dontSendNotification);
   };
  }
@@ -167,14 +172,12 @@ void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseDown(const juce::MouseEv
  if(!e.mods.isLeftButtonDown()||getWidth()<=0)return;
  const double duration=static_cast<double>(t->audio.getNumSamples())/t->rate;
  const double target=juce::jlimit(0.0,duration,e.position.x/getWidth()*duration);
- const double playhead=proc.position(index);
- const float playheadX=static_cast<float>(playhead/duration)*getWidth();
- if(std::abs(e.position.x-playheadX)<=14.0f){
-  scrubbing=true;lastScrubSeconds=playhead;lastScrubTimeMs=juce::Time::getMillisecondCounterHiRes();
-  proc.beginScratch(index,playhead);
- }else{
-  proc.seek(index,target);
- }
+ // A drag anywhere on the waveform is a DJ scratch gesture. Starting at
+ // the clicked sample makes short forward/back strokes produce audible cuts.
+ scrubbing=true;
+ lastScrubSeconds=target;
+ lastScrubTimeMs=juce::Time::getMillisecondCounterHiRes();
+ proc.beginScratch(index,target);
  repaint();
 }
 void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseDrag(const juce::MouseEvent&e){
