@@ -5,11 +5,11 @@ from pathlib import Path
 from unittest.mock import patch
 from types import SimpleNamespace
 
-from m1_du import SeparationError, run_separation, validate_model_dir, validate_wav
+from m1_du import SeparationError, run_separation, validate_model_dir, validate_stem_set, validate_wav
 
 
 class DUValidationTests(unittest.TestCase):
-    def make_wav(self, path):
+    def make_wav(self, path, frames=128, sample_rate=44100):
         with wave.open(str(path), "wb") as wav:
             wav.setnchannels(2)
             wav.setsampwidth(2)
@@ -46,7 +46,7 @@ class DUValidationTests(unittest.TestCase):
                 stem_dir = staging / "htdemucs" / "song"
                 stem_dir.mkdir(parents=True)
                 for name in ("drums", "bass", "other", "vocals"):
-                    (stem_dir / f"{name}.wav").write_bytes(b"RIFF-test")
+                    self.make_wav(stem_dir / f"{name}.wav")
                 return SimpleNamespace(returncode=0, stdout="", stderr="")
 
             with patch("m1_du.subprocess.run", side_effect=fake_demucs):
@@ -58,6 +58,23 @@ class DUValidationTests(unittest.TestCase):
                 self.assertTrue((result_dir / f"{name}.wav").is_file())
             self.assertTrue((result_dir / "manifest.json").is_file())
             self.assertTrue(source.is_file())
+
+    def test_rejects_stems_with_different_lengths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            stem_dir = Path(temp)
+            for name in ("drums", "bass", "other"):
+                self.make_wav(stem_dir / f"{name}.wav", frames=128)
+            self.make_wav(stem_dir / "vocals.wav", frames=127)
+            with self.assertRaisesRegex(SeparationError, "format mismatch"):
+                validate_stem_set(stem_dir)
+
+    def test_rejects_stems_that_do_not_match_source_timeline(self):
+        with tempfile.TemporaryDirectory() as temp:
+            stem_dir = Path(temp)
+            for name in ("drums", "bass", "other", "vocals"):
+                self.make_wav(stem_dir / f"{name}.wav", frames=128)
+            with self.assertRaisesRegex(SeparationError, "expected 129"):
+                validate_stem_set(stem_dir, expected_sample_rate=44100, expected_frames=129)
 
     def test_existing_results_are_never_overwritten(self):
         with tempfile.TemporaryDirectory() as temp:
