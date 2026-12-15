@@ -6,6 +6,7 @@
 #include <mutex>
 #include <vector>
 #include "MatchKey.h"
+#include "BpmEngine.h"
 
 class HuntericeRecordsM1AudioProcessor final : public juce::AudioProcessor {
 public:
@@ -26,7 +27,7 @@ public:
  void loadTrackAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
  bool loadTrack(int,const juce::File&,juce::String&);
  std::shared_ptr<const Track> getTrack(int) const;
- void adjustBpm(int,double); void setBpm(int,double); double getBpm(int) const; void seek(int,double); double position(int) const; void collectRetired();
+ void adjustBpm(int,double); void setBpm(int,double); double getBpm(int) const; double getDetectedBpm(int) const; double getPlaybackRatio(int) const noexcept; void seek(int,double); double position(int) const; void collectRetired();
  void matchKeyAsync(int,std::function<void(bool,juce::String)> = {});
  juce::String getDetectedKey(int) const;
  float getPitchShift(int) const;
@@ -38,11 +39,11 @@ private:
   float thresholdDb=-18.0f, ratio=2.2f, lowDb=0.0f, midDb=0.0f, highDb=0.0f, ceilingDb=-1.0f, transient=0.0f, autoEnvelope=0.0f;
  };
  static void processD(DState&,float&,float&,double,float,float,float,float,float,float,float,bool) noexcept;
- void restorePath(int,juce::String);
+ void restorePath(int,juce::String,double targetBpm=0.0);
  void applyMatchKey(int,const m1::KeyResult&,const m1::KeyResult&);
  std::shared_ptr<Track> a,b; std::vector<std::shared_ptr<Track>> retired; std::mutex retiredMutex;
  juce::ThreadPool imports{1};
- std::atomic<double> bpmA{120.0},bpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0};
+ std::atomic<double> bpmA{120.0},bpmB{120.0},detectedBpmA{120.0},detectedBpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0};
  std::atomic<int> keyA{-1},keyB{-1};
  std::atomic<bool> minorA{false},minorB{false};
  std::atomic<float> pitchShiftA{0.0f},pitchShiftB{0.0f};

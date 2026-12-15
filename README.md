@@ -25,7 +25,10 @@ JUCE 8.0.10 is fetched by CMake. macOS also builds AU for Logic Pro.
 ## Match Key validation branch
 The `feature/m1-match-key` branch adds background chroma-based key estimation for both decks and a real-time duration-preserving pitch-shift stage for matching their detected tonic. This is an initial DSP implementation, not yet a release claim: detection accuracy and audible quality still require musical test material and DAW listening. The pitch shifter is bounded to safe delay memory and processes oversized host blocks in fixed-size chunks without allocating on the audio thread; the shifter advances only through the active samples of each final or full chunk.
 
-## Not release-complete yet
-BPM analysis/time-stretch, pitch/formant Match Key, granular SCRATCH and DU Demucs-class stem separation are staged for subsequent DSP work. In this foundation, each BPM display starts at 120.0 and the arrows edit that displayed value only; they do not yet change audio tempo. MK and DU report that their DSP engines are not enabled. No fake AI processing is presented as complete. A Demucs-class model cannot fit inside a 2 MB plugin binary; it must be an optional separately versioned model/resource.
+## BPM implementation branch
+The BPM stage adds per-deck onset-envelope tempo estimation during background file import, independent target-tempo controls, and tempo-ratio playback with inverse pitch compensation. Tempo detection can be ambiguous on sparse, rubato, or heavily syncopated material; its accuracy and audible quality of large tempo shifts require musical and DAW validation. The tempo ratio is bounded to 0.25x–4.0x and no analysis allocation occurs in the audio callback.
+
+## Remaining DSP stages
+Granular SCRATCH and DU stem separation remain staged for subsequent development. DU Demucs-class separation requires an optional separately versioned model/resource and cannot be treated as a small built-in feature. No fake AI processing is presented as complete. A Demucs-class model cannot fit inside a 2 MB plugin binary; it must be an optional separately versioned model/resource.
 
 The plugin binary is targeted to be small, but the 2 MB goal must be measured on actual release builds. The artwork is optimized to roughly 0.6 MB before embedding. VST3 covers FL Studio, Ableton, Cubase, Reaper and many others. Logic Pro requires AU. AAX requires the Avid SDK and separate validation and is not included.

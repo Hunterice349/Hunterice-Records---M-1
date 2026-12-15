@@ -1,0 +1,76 @@
+#include "BpmEngine.h"
+#include <algorithm>
+#include <cmath>
+#include <vector>
+namespace m1 {
+BpmResult detectBpm(const juce::AudioBuffer<float>& audio, double sampleRate) {
+    BpmResult result;
+    if (audio.getNumSamples() < 2 || audio.getNumChannels() < 1 ||
+        !std::isfinite(sampleRate) || sampleRate < 8000.0) return result;
+    constexpr int hop=512, window=1024;
+    constexpr double minBpm=60.0, maxBpm=200.0;
+    const int frames=audio.getNumSamples()/hop;
+    if(frames<8) return result;
+    std::vector<float> envelope(static_cast<size_t>(frames),0.0f);
+    const int channels=std::min(2,audio.getNumChannels());
+    double previousRms=0.0;
+    for(int frame=0;frame<frames;++frame) {
+        const int start=frame*hop, end=std::min(audio.getNumSamples(),start+window);
+        double energy=0.0; int count=0;
+        for(int c=0;c<channels;++c) {
+            const auto* samples=audio.getReadPointer(c);
+            for(int i=start;i<end;++i) { const double v=samples[i]; energy+=v*v; ++count; }
+        }
+        const double rms=count>0?std::sqrt(energy/count):0.0;
+        envelope[static_cast<size_t>(frame)]=static_cast<float>(std::max(0.0,rms-previousRms));
+        previousRms=rms;
+    }
+    double mean=0.0;
+    for(float v:envelope) mean+=v;
+    mean/=static_cast<double>(envelope.size());
+    double variance=0.0;
+    for(float& v:envelope) { v=static_cast<float>(v-mean); variance+=static_cast<double>(v)*v; }
+    if(variance<1.0e-10) return result;
+    const double fps=sampleRate/hop;
+    const int minLag=std::max(1,static_cast<int>(std::floor(fps*60.0/maxBpm)));
+    const int maxLag=std::min(frames-2,static_cast<int>(std::ceil(fps*60.0/minBpm)));
+    if(maxLag<=minLag) return result;
+    std::vector<double> scores(static_cast<size_t>(maxLag+1),0.0);
+    for(int lag=minLag;lag<=maxLag;++lag) {
+        double sum=0.0,normA=0.0,normB=0.0;
+        for(int i=lag;i<frames;++i) {
+            const double a=envelope[static_cast<size_t>(i)], b=envelope[static_cast<size_t>(i-lag)];
+            sum+=a*b; normA+=a*a; normB+=b*b;
+        }
+        scores[static_cast<size_t>(lag)]=sum/std::sqrt(std::max(1.0e-18,normA*normB));
+    }
+    int bestLag=0; double bestScore=-1.0;
+    for(int lag=minLag;lag<=maxLag;++lag) {
+        double score=scores[static_cast<size_t>(lag)];
+        if(lag*2<=maxLag) score=std::max(score,scores[static_cast<size_t>(lag*2)]*0.96);
+        if(lag/2>=minLag) score=std::max(score,scores[static_cast<size_t>(lag/2)]*0.94);
+        if(score>bestScore) { bestScore=score; bestLag=lag; }
+    }
+    if(bestLag==0 || bestScore<0.015) return result;
+    double refinedLag=static_cast<double>(bestLag);
+    if(bestLag>minLag && bestLag<maxLag) {
+        const double l=scores[static_cast<size_t>(bestLag-1)];
+        const double c=scores[static_cast<size_t>(bestLag)];
+        const double r=scores[static_cast<size_t>(bestLag+1)];
+        const double denom=l-2.0*c+r;
+        if(std::abs(denom)>1.0e-12)
+            refinedLag+=juce::jlimit(-0.5,0.5,0.5*(l-r)/denom);
+    }
+    double bpm=60.0*fps/refinedLag;
+    while(bpm<minBpm) bpm*=2.0;
+    while(bpm>maxBpm) bpm*=0.5;
+    if(bpm<minBpm || bpm>maxBpm) return result;
+    double meanScore=0.0;
+    for(int lag=minLag;lag<=maxLag;++lag) meanScore+=scores[static_cast<size_t>(lag)];
+    meanScore/=static_cast<double>(maxLag-minLag+1);
+    result.bpm=bpm;
+    result.confidence=static_cast<float>(juce::jlimit(0.0,1.0,(bestScore-meanScore)*2.0));
+    if(result.confidence<0.02f) result={};
+    return result;
+}
+}

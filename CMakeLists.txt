@@ -31,7 +31,7 @@ juce_add_plugin(HuntericeRecordsM1
   COPY_PLUGIN_AFTER_BUILD FALSE
   VST3_CATEGORIES Instrument Synth)
 juce_generate_juce_header(HuntericeRecordsM1)
-target_sources(HuntericeRecordsM1 PRIVATE Source/PluginProcessor.cpp Source/PluginProcessor.h Source/PluginEditor.cpp Source/PluginEditor.h Source/MatchKey.cpp Source/MatchKey.h)
+target_sources(HuntericeRecordsM1 PRIVATE Source/PluginProcessor.cpp Source/PluginProcessor.h Source/PluginEditor.cpp Source/PluginEditor.h Source/MatchKey.cpp Source/MatchKey.h Source/BpmEngine.cpp Source/BpmEngine.h)
 target_compile_definitions(HuntericeRecordsM1 PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_REPORT_APP_USAGE=0)
 target_link_libraries(HuntericeRecordsM1 PRIVATE M1Assets juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp juce::juce_gui_extra
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
