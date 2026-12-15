@@ -28,6 +28,29 @@ private:
   }
   float pressDepth=0.0f,targetDepth=0.0f;
  };
+ class AnimatedImageButton final:public juce::ImageButton,private juce::Timer{
+ public:
+  void mouseDown(const juce::MouseEvent& e)override{
+   juce::ImageButton::mouseDown(e);targetDepth=1.0f;startTimerHz(60);
+  }
+  void mouseUp(const juce::MouseEvent& e)override{
+   juce::ImageButton::mouseUp(e);targetDepth=0.0f;startTimerHz(60);
+  }
+  void paintButton(juce::Graphics& g,bool highlighted,bool down)override{
+   g.saveState();
+   g.addTransform(juce::AffineTransform::translation(0.0f,pressDepth*2.0f));
+   juce::ImageButton::paintButton(g,highlighted,down);
+   g.restoreState();
+  }
+ private:
+  void timerCallback()override{
+   const float delta=targetDepth-pressDepth;
+   pressDepth+=delta*0.36f;
+   if(std::abs(delta)<0.012f){pressDepth=targetDepth;stopTimer();}
+   repaint();
+  }
+  float pressDepth=0.0f,targetDepth=0.0f;
+ };
  class Dial:public juce::Slider{
  public:
   explicit Dial(juce::Image i):image(std::move(i)){
@@ -91,7 +114,7 @@ private:
  };
  M1ButtonLookAndFeel buttonLookAndFeel;
  AnimatedTextButton dButtonA{"D"},dButtonB{"D"},downA{"◀"},upA{"▶"},downB{"◀"},upB{"▶"},mkA{"MK"},mkB{"MK"};
- juce::ImageButton du;
+ AnimatedImageButton du;
  juce::Label bpmA,bpmB,status;
  RackPanel dPanel;
  juce::Label dTitle;
