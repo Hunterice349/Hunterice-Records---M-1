@@ -58,6 +58,9 @@ private:
  void showDPanel(int);
  void bindDPanel(int);
  void hideDPanel();
+ void showDUMenu();
+ void chooseDUFolder(bool chooseModelFolder);
+ void runDU(int deck);
 
  HuntericeRecordsM1AudioProcessor&proc;
  juce::Image chassis,duArt;
@@ -81,6 +84,8 @@ private:
  std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>dEnableAttachment,dAutoAttachment;
  std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attach[6];
  std::unique_ptr<juce::FileChooser> chooser;
+ std::unique_ptr<juce::FileChooser> duChooser;
+ juce::File duModelDirectory,duOutputDirectory;
  int selectedDeck=0;
  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HuntericeRecordsM1AudioProcessorEditor)
 };
