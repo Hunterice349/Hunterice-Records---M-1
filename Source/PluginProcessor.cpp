@@ -73,10 +73,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout HuntericeRecordsM1AudioProce
  return p;
 }
 
-void HuntericeRecordsM1AudioProcessor::prepareToPlay(double sr,int){
+void HuntericeRecordsM1AudioProcessor::prepareToPlay(double sr,int maximumBlockSize){
  rate=juce::jmax(8000.0,sr);fallbackTime=0;
- deckBufferA.setSize(2,8192); deckBufferB.setSize(2,8192);
- shifterA.prepare(rate,8192); shifterB.prepare(rate,8192);
+ const int safeBlock=juce::jmax(1,maximumBlockSize);
+ deckBufferA.setSize(2,safeBlock); deckBufferB.setSize(2,safeBlock);
+ shifterA.prepare(rate,safeBlock); shifterB.prepare(rate,safeBlock);
  for(auto*s:{&gainA,&gainB,&panA,&panB})s->reset(rate,0.025);
  gainA.setCurrentAndTargetValue(.5f);gainB.setCurrentAndTargetValue(.5f);
  panA.setCurrentAndTargetValue(0);panB.setCurrentAndTargetValue(0);
@@ -226,6 +227,23 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
  if(old){std::lock_guard<std::mutex>l(retiredMutex);retired.push_back(std::move(old));}
  (i==0?bpmA:bpmB).store(120.0);e.clear();return true;
 }
+void HuntericeRecordsM1AudioProcessor::matchKeyAsync(int deck,std::function<void(bool,juce::String)> cb){
+ if(deck<0||deck>1){if(cb)cb(false,"Invalid deck.");return;}
+ imports.addJob(new M1KeyMatch(*this,deck,std::move(cb)),true);
+}
+void HuntericeRecordsM1AudioProcessor::applyMatchKey(int deck,const m1::KeyResult& ka,const m1::KeyResult& kb){
+ keyA.store(ka.tonic);keyB.store(kb.tonic);minorA.store(ka.minor);minorB.store(kb.minor);
+ const auto& from=deck==0?ka:kb;const auto& to=deck==0?kb:ka;
+ int shift=(to.tonic-from.tonic+12)%12;if(shift>6)shift-=12;
+ (deck==0?pitchShiftA:pitchShiftB).store(static_cast<float>(shift));
+}
+juce::String HuntericeRecordsM1AudioProcessor::getDetectedKey(int deck)const{
+ const int k=(deck==0?keyA:keyB).load();if(k<0)return "Not analysed";
+ static const char* names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+ return juce::String(names[k])+((deck==0?minorA:minorB).load()?" minor":" major");
+}
+float HuntericeRecordsM1AudioProcessor::getPitchShift(int deck)const{return(deck==0?pitchShiftA:pitchShiftB).load();}
+
 void HuntericeRecordsM1AudioProcessor::adjustBpm(int i,double d){auto&v=i==0?bpmA:bpmB;v.store(juce::jlimit(60.0,200.0,v.load()+d));}
 void HuntericeRecordsM1AudioProcessor::setBpm(int i,double v){(i==0?bpmA:bpmB).store(juce::jlimit(60.0,200.0,v));}
 double HuntericeRecordsM1AudioProcessor::getBpm(int i)const{return(i==0?bpmA:bpmB).load();}
