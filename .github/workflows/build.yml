@@ -1,7 +1,7 @@
 name: M-1 Cross-platform build
 on:
   push:
-    branches: [main, feature/m1-vst3-foundation]
+    branches: [main, feature/m1-vst3-foundation, feature/m1-d-processing-rack]
   pull_request:
     branches: [main]
   workflow_dispatch:
