@@ -146,15 +146,20 @@ public:
   arguments.add("--input");arguments.add(input.getFullPathName());
   arguments.add("--output");arguments.add(outputDir.getFullPathName());
   arguments.add("--model-dir");arguments.add(modelDir.getFullPathName());
+  const auto logFile=temporaryRoot.getChildFile("du-process.log");
+  arguments.add("--log-file");arguments.add(logFile.getFullPathName());
   juce::ChildProcess process;
-  if(!process.start(arguments,juce::ChildProcess::wantStdOut|juce::ChildProcess::wantStdErr)){
+  // Do not create stdout/stderr pipes here. JUCE's blocking wait does not
+  // drain them, so a verbose child can fill the OS pipe and deadlock.
+  // The helper writes actionable failures to a private log file instead.
+  if(!process.start(arguments,0)){
    cleanup();finish(false,"Could not start Python. Install Python and Demucs in PATH.");return jobHasFinished;
   }
   if(!process.waitForProcessToFinish(-1)){
    process.kill();cleanup();finish(false,"DU process did not finish cleanly.");return jobHasFinished;
   }
-  const juce::String processOutput=process.readAllProcessOutput();
   const int exitCode=process.getExitCode();
+  const juce::String processOutput=logFile.existsAsFile()?logFile.loadFileAsString():juce::String();
   cleanup();
   if(exitCode!=0){
    auto details=processOutput.trim();
@@ -221,12 +226,11 @@ HuntericeRecordsM1AudioProcessor::HuntericeRecordsM1AudioProcessor()
  callbackGate->owner=this;
 }
 HuntericeRecordsM1AudioProcessor::~HuntericeRecordsM1AudioProcessor(){
+ // Block queued restore callbacks before waiting for workers. A callback that
+ // already entered the gate finishes first; later callbacks see a null owner.
+ if(callbackGate){std::lock_guard<std::mutex> lock(callbackGate->mutex);callbackGate->owner=nullptr;}
  duJobs.removeAllJobs(true,-1);
  imports.removeAllJobs(true,-1);
- // Jobs can finish before their MessageManager callbacks are dispatched.
- // Invalidate the gate only after workers have stopped, so queued callbacks
- // cannot dereference this processor after destruction.
- if(callbackGate){std::lock_guard<std::mutex> lock(callbackGate->mutex);callbackGate->owner=nullptr;}
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout HuntericeRecordsM1AudioProcessor::makeParameters(){
