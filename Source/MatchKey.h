@@ -20,7 +20,7 @@ public:
     void prepare(double sampleRate, int maximumBlockSize);
     void reset() noexcept;
     void setSemitones(float semitones) noexcept;
-    void process(juce::AudioBuffer<float>& buffer) noexcept;
+    void process(juce::AudioBuffer<float>& buffer, int numSamples = -1) noexcept;
 private:
     static constexpr int ringSize = 8192;
     std::array<std::array<float, ringSize>, 2> delay{};

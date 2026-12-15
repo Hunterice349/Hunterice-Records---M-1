@@ -207,8 +207,8 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
             deckBufferB.setSample(0,i,trackB?readSample(trackB->audio,0,sampleB):0.0f);
             deckBufferB.setSample(1,i,trackB?readSample(trackB->audio,trackB->audio.getNumChannels()>1?1:0,sampleB):0.0f);
         }
-        shifterA.process(deckBufferA);
-        shifterB.process(deckBufferB);
+        shifterA.process(deckBufferA, chunk);
+        shifterB.process(deckBufferB, chunk);
         for (int i=0;i<chunk;++i) {
             const float ga=gainA.getNextValue(), gb=gainB.getNextValue();
             const float pa=panA.getNextValue(), pb=panB.getNextValue();

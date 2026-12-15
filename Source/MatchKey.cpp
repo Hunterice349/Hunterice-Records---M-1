@@ -128,9 +128,10 @@ void PitchShifter::setSemitones(float semitones) noexcept {
     phaseStep=juce::jlimit(0.0f,0.02f,std::abs(1.0f-ratio)/juce::jmax(2.0f,safeDelay));
 }
 
-void PitchShifter::process(juce::AudioBuffer<float>& buffer) noexcept {
+void PitchShifter::process(juce::AudioBuffer<float>& buffer, int numSamples) noexcept {
     const int channels=std::min(2,buffer.getNumChannels());
-    if(channels<1 || std::abs(ratio-1.0f)<1.0e-5f) return;
+    const int samplesToProcess=numSamples<0?buffer.getNumSamples():juce::jlimit(0,buffer.getNumSamples(),numSamples);
+    if(channels<1 || samplesToProcess<1 || std::abs(ratio-1.0f)<1.0e-5f) return;
     const float delayLength=static_cast<float>(sampleRate*0.075);
     const float maxReadable=static_cast<float>(ringSize-4);
     const float safeDelay=juce::jmin(delayLength,maxReadable);
@@ -141,7 +142,7 @@ void PitchShifter::process(juce::AudioBuffer<float>& buffer) noexcept {
         auto& ring=delay[static_cast<size_t>(c)];
         int& write=writePosition[static_cast<size_t>(c)];
         float& p=phase[static_cast<size_t>(c)];
-        for(int i=0;i<buffer.getNumSamples();++i) {
+        for(int i=0;i<samplesToProcess;++i) {
             const float input=samples[i];
             ring[static_cast<size_t>(write)]=std::isfinite(input)?input:0.0f;
             const float p1=p;
