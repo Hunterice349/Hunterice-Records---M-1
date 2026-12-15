@@ -29,20 +29,28 @@ private:
   juce::Image image;
   juce::Label valueEditor;
  };
- class Wave:public juce::Component{
+ class Wave:public juce::Component,public juce::FileDragAndDropTarget{
  public:
   Wave(HuntericeRecordsM1AudioProcessor&p,int i):proc(p),index(i){}
   void paint(juce::Graphics&)override;
   void mouseDown(const juce::MouseEvent&)override;
+  bool isInterestedInFileDrag(const juce::StringArray& files) override;
+  void fileDragEnter(const juce::StringArray&,int,int) override;
+  void fileDragExit(const juce::StringArray&) override;
+  void filesDropped(const juce::StringArray&,int,int) override;
   void setOnEmptyClick(std::function<void()> cb){onEmptyClick=std::move(cb);}
+  void setOnFileDrop(std::function<void(const juce::File&)> cb){onFileDrop=std::move(cb);}
  private:
-  HuntericeRecordsM1AudioProcessor&proc;int index;std::function<void()>onEmptyClick;
+  HuntericeRecordsM1AudioProcessor&proc;int index;bool dragHover=false;
+  std::function<void()>onEmptyClick;
+  std::function<void(const juce::File&)>onFileDrop;
  };
  class RackPanel:public juce::Component{
  public:void paint(juce::Graphics&)override;
  };
  void timerCallback()override;
  void choose(int);
+ void loadDroppedFile(int,const juce::File&);
  void statusText(juce::String);
  void showDPanel(int);
  void bindDPanel(int);
@@ -52,6 +60,11 @@ private:
  juce::Image chassis,duArt;
  Dial color,scratch,mixA,panA,mixB,panB;
  Wave waveA,waveB;
+ class M1ButtonLookAndFeel final:public juce::LookAndFeel_V4{
+ public:
+  void drawButtonBackground(juce::Graphics&,juce::Button&,const juce::Colour&,bool,bool) override;
+ };
+ M1ButtonLookAndFeel buttonLookAndFeel;
  juce::TextButton dButtonA{"D"},dButtonB{"D"},downA{"◀"},upA{"▶"},downB{"◀"},upB{"▶"},mkA{"MK"},mkB{"MK"};
  juce::ImageButton du;
  juce::Label bpmA,bpmB,status;
