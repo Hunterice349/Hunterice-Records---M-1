@@ -17,8 +17,8 @@ jobs:
           - os: ubuntu-22.04
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Validate offline DU helper
@@ -54,7 +54,7 @@ jobs:
           mkdir -p package
           find build -type d \( -name '*.vst3' -o -name '*.component' \) -print0 | while IFS= read -r -d '' p; do cp -R "$p" package/; done
           test -n "$(find package -mindepth 1 -maxdepth 1 -type d -print -quit)"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Hunterice-Records-M1-${{ runner.os }}
           path: package/
