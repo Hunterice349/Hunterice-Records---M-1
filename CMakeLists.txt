@@ -14,7 +14,8 @@ if(APPLE AND M1_BUILD_AU)
 endif()
 juce_add_binary_data(M1Assets NAMESPACE M1Assets SOURCES
   Assets/Case.jpg Assets/KnobColor.png Assets/KnobScratch.png
-  Assets/KnobMixA.png Assets/KnobPanA.png Assets/KnobMixB.png Assets/KnobPanB.png Assets/ButtonDU.png)
+  Assets/KnobMixA.png Assets/KnobPanA.png Assets/KnobMixB.png Assets/KnobPanB.png Assets/ButtonDU.png
+  tools/du/m1_du.py)
 juce_add_plugin(HuntericeRecordsM1
   COMPANY_NAME "Hunterice Records"
   BUNDLE_ID "com.hunterice.records.m1"
