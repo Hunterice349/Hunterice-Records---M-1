@@ -5,7 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 from types import SimpleNamespace
 
-from m1_du import SeparationError, run_separation, validate_model_dir, validate_stem_set, validate_wav
+from m1_du import (SeparationCancelled, SeparationError, run_separation,
+                   validate_model_dir, validate_stem_set, validate_wav)
 
 
 class DUValidationTests(unittest.TestCase):
@@ -41,15 +42,30 @@ class DUValidationTests(unittest.TestCase):
             (model / "955717e8-8726e21a.th").write_bytes(b"x" * (1024 * 1024))
             self.make_wav(source)
 
-            def fake_demucs(command, **kwargs):
-                staging = Path(command[command.index("--out") + 1])
-                stem_dir = staging / "htdemucs" / "song"
-                stem_dir.mkdir(parents=True)
-                for name in ("drums", "bass", "other", "vocals"):
-                    self.make_wav(stem_dir / f"{name}.wav")
-                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            class FakeDemucsProcess:
+                pid = 12345
+                returncode = 0
 
-            with patch("m1_du.subprocess.run", side_effect=fake_demucs):
+                def communicate(self, timeout=None):
+                    staging = Path(command[command.index("--out") + 1])
+                    stem_dir = staging / "htdemucs" / "song"
+                    stem_dir.mkdir(parents=True)
+                    for name in ("drums", "bass", "other", "vocals"):
+                        self_outer.make_wav(stem_dir / f"{name}.wav")
+                    return "", ""
+
+                def poll(self):
+                    return self.returncode
+
+            self_outer = self
+
+            def fake_popen(args, **kwargs):
+                nonlocal command
+                command = args
+                return FakeDemucsProcess()
+
+            command = None
+            with patch("m1_du.subprocess.Popen", side_effect=fake_popen):
                 manifest = run_separation(source, output, model)
 
             result_dir = output / "song"
@@ -58,6 +74,24 @@ class DUValidationTests(unittest.TestCase):
                 self.assertTrue((result_dir / f"{name}.wav").is_file())
             self.assertTrue((result_dir / "manifest.json").is_file())
             self.assertTrue(source.is_file())
+
+
+    def test_cancel_marker_prevents_demucs_launch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "song.wav"
+            output = root / "results"
+            model = root / "models"
+            model.mkdir()
+            (model / "955717e8-8726e21a.th").write_bytes(b"x" * (1024 * 1024))
+            self.make_wav(source)
+            cancel = root / "cancel.request"
+            cancel.write_text("cancel", encoding="utf-8")
+
+            with patch("m1_du.subprocess.Popen") as demucs:
+                with self.assertRaises(SeparationCancelled):
+                    run_separation(source, output, model, cancel_file=cancel)
+                demucs.assert_not_called()
 
     def test_rejects_stems_with_different_lengths(self):
         with tempfile.TemporaryDirectory() as temp:
