@@ -205,5 +205,7 @@ void HuntericeRecordsM1AudioProcessorEditor::timerCallback(){
  proc.collectRetired();
  if(!bpmA.isBeingEdited())bpmA.setText(juce::String(proc.getBpm(0),1),juce::dontSendNotification);
  if(!bpmB.isBeingEdited())bpmB.setText(juce::String(proc.getBpm(1),1),juce::dontSendNotification);
+ const auto* autoParam=proc.parameters.getRawParameterValue(selectedDeck==0?"dAutoA":"dAutoB");
+ dSliders[0].setEnabled(autoParam==nullptr||autoParam->load()<0.5f);
  repaint();
 }
