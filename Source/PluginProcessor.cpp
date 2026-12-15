@@ -228,7 +228,7 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
             if(dEnableB) processD(dStateB,bL,bR,rate,thB,raB,loB,miB,hiB,liB,trB,dAutoB);
             const float ca=colorA.getNextValue(), cb=colorB.getNextValue();
             const float driveA=1.0f+ca*2.8f, driveB=1.0f+cb*2.8f;
-            const float normA=1.0f/std::tanh(driveA), normB=1.0f/std::tanh(driveB);
+            const float normA=1.0f/driveA, normB=1.0f/driveB;
             if(ca>0.0001f){aL+=(std::tanh(aL*driveA)*normA-aL)*ca;aR+=(std::tanh(aR*driveA)*normA-aR)*ca;}
             if(cb>0.0001f){bL+=(std::tanh(bL*driveB)*normB-bL)*cb;bR+=(std::tanh(bR*driveB)*normB-bR)*cb;}
             const float al=std::cos((pa+1.0f)*juce::MathConstants<float>::pi*0.25f)*ga;
