@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include <cstdlib>
+#include <cmath>
 
 namespace {
 juce::Image image(const char*p,int n){return juce::ImageCache::getFromMemory(p,size_t(n));}
