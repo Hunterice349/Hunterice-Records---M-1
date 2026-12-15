@@ -86,7 +86,9 @@ public:
    cleanup();finish(false,"Could not create the temporary source WAV.");return jobHasFinished;
   }
   std::unique_ptr<juce::AudioFormatWriter> writer(
-      wavFormat.createWriterFor(std::move(stream),source->rate,2,24,{},0));
+      wavFormat.createWriterFor(stream.get(),source->rate,2,24,{},0));
+  if(writer)
+   stream.release(); // JUCE's writer takes ownership of the stream on success.
   if(!writer){
    cleanup();finish(false,"Could not initialise the temporary WAV writer.");return jobHasFinished;
   }
@@ -115,8 +117,7 @@ public:
   if(!process.waitForProcessToFinish(-1)){
    process.kill();cleanup();finish(false,"DU process did not finish cleanly.");return jobHasFinished;
   }
-  juce::String processOutput;
-  process.readAllProcessOutput(processOutput);
+  const juce::String processOutput=process.readAllProcessOutput();
   const int exitCode=process.getExitCode();
   cleanup();
   if(exitCode!=0){
