@@ -60,8 +60,12 @@ juce::AudioBuffer<float> makeScale(const std::vector<std::pair<double, double>>&
     for (int i = 0; i < count; ++i) {
         const double t = static_cast<double>(i) / sr;
         double sample = 0.0;
-        for (const auto& note : notes)
+        for (const auto& note : notes) {
             sample += note.second * std::sin(juce::MathConstants<double>::twoPi * note.first * t);
+            // Add a second harmonic to make the synthetic test tone less idealized.
+            sample += (note.second * 0.5) * std::sin(
+                juce::MathConstants<double>::twoPi * (note.first * 2.0) * t);
+        }
         out[i] = static_cast<float>(sample / 8.0);
     }
     return audio;
@@ -105,7 +109,7 @@ void testMatchKey() {
         {g4, 0.9}, {a4, 0.5}, {b4, 0.4}
     };
     const std::vector<std::pair<double, double>> dMajor{
-        {d4, 1.0}, {e4, 0.45}, {293.664768 * std::pow(2.0, 2.0 / 12.0), 0.8},
+        {d4, 1.0}, {e4, 0.45}, {d4 * std::pow(2.0, 4.0 / 12.0), 0.8} // F#4: four semitones above D4,
         {391.995436, 0.55}, {440.0, 0.9}, {493.883301, 0.5}, {554.365262, 0.4}
     };
     auto cAudio = makeScale(cMajor, 8.0);
@@ -128,9 +132,22 @@ void testMatchKey() {
 }
 }
 
+void testBpmBoundaries() {
+    const std::vector<double> boundaryTempos{62.0, 65.0, 100.0, 175.0};
+    for (double expected : boundaryTempos) {
+        auto audio = makeRhythm(expected, 30.0);
+        const auto result = m1::detectBpm(audio, sr);
+        std::cout << "INFO: Boundary BPM expected=" << expected
+                  << " detected=" << result.bpm << "\\n";
+        check(result.valid() && std::abs(result.bpm - expected) <= expected * 0.02,
+              "Boundary BPM " + std::to_string(static_cast<int>(expected)) + " within 2%");
+    }
+}
+
 int main() {
     testBpm();
     testMatchKey();
+    testBpmBoundaries();
     if (failures != 0) {
         std::cerr << failures << " DSP test(s) failed.\n";
         return 1;
