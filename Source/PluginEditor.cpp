@@ -108,14 +108,35 @@ void HuntericeRecordsM1AudioProcessorEditor::M1ButtonLookAndFeel::drawButtonBack
  g.setColour(hovered?juce::Colour(0xff79dfff):juce::Colour(0xff536c79));
  g.drawRoundedRectangle(raised.reduced(0.5f),7.0f,down?1.5f:1.0f);
 }
-void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics&g){
- if(!image.isValid())return;
- const float v=float((getValue()-getMinimum())/juce::jmax(.0001,getMaximum()-getMinimum()));
- const float a=juce::jmap(v,-2.35619f,2.35619f);
- const float s=juce::jmin(getWidth()/float(image.getWidth()),getHeight()/float(image.getHeight()));
- auto t=juce::AffineTransform::translation(-image.getWidth()*.5f,-image.getHeight()*.5f)
-  .scaled(s,s).rotated(a).translated(getWidth()*.5f,getHeight()*.5f);
- g.drawImageTransformed(image,t,false);
+void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
+ if(!image.isValid()||getWidth()<=0||getHeight()<=0)return;
+
+ // The supplied artwork is a perspective-rendered 3D knob. Keep its body
+ // completely stationary: rotating the bitmap rotates its perspective,
+ // shadows and highlights, which makes the control look skewed and off-centre.
+ const auto bounds=juce::Rectangle<float>(0.0f,0.0f,
+     static_cast<float>(getWidth()),static_cast<float>(getHeight()));
+ const auto imageBounds=bounds.withSizeKeepingCentre(
+     juce::roundToInt(bounds.getWidth()),juce::roundToInt(bounds.getHeight()));
+ g.drawImageWithin(image,imageBounds.getX(),imageBounds.getY(),
+                   imageBounds.getWidth(),imageBounds.getHeight(),
+                   juce::RectanglePlacement::centred);
+
+ // Only the small position marker moves. Its centre is derived from the
+ // exact image bounds, so resizing cannot introduce a separate hit-area offset.
+ const float v=juce::jlimit(0.0f,1.0f,static_cast<float>(
+     (getValue()-getMinimum())/juce::jmax(0.0001,getMaximum()-getMinimum())));
+ const float angle=juce::jmap(v,-2.35619449f,2.35619449f);
+ const juce::Point<float> centre=imageBounds.getCentre();
+ const float radius=juce::jmin(imageBounds.getWidth(),imageBounds.getHeight())*0.285f;
+ const juce::Point<float> tip(centre.x+std::sin(angle)*radius,
+                              centre.y-std::cos(angle)*radius);
+ g.setColour(juce::Colour(0xd0000000));
+ g.drawLine(centre.x+1.0f,centre.y+1.0f,tip.x+1.0f,tip.y+1.0f,4.0f);
+ g.setColour(juce::Colour(0xff9beaff));
+ g.drawLine(centre.x,centre.y,tip.x,tip.y,2.0f);
+ g.setColour(juce::Colour(0xfff5fcff));
+ g.fillEllipse(tip.x-2.0f,tip.y-2.0f,4.0f,4.0f);
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::MouseEvent&){
