@@ -22,6 +22,9 @@ JUCE 8.0.10 is fetched by CMake. macOS also builds AU for Logic Pro.
 - Independent MIX/PAN with 25 ms smoothing.
 - APVTS state and source-file path restoration.
 
+## Match Key validation branch
+The `feature/m1-match-key` branch adds background chroma-based key estimation for both decks and a real-time duration-preserving pitch-shift stage for matching their detected tonic. This is an initial DSP implementation, not yet a release claim: detection accuracy and audible quality still require musical test material and DAW listening. The pitch shifter is bounded to safe delay memory and processes oversized host blocks in fixed-size chunks without allocating on the audio thread.
+
 ## Not release-complete yet
 BPM analysis/time-stretch, pitch/formant Match Key, granular SCRATCH and DU Demucs-class stem separation are staged for subsequent DSP work. In this foundation, each BPM display starts at 120.0 and the arrows edit that displayed value only; they do not yet change audio tempo. MK and DU report that their DSP engines are not enabled. No fake AI processing is presented as complete. A Demucs-class model cannot fit inside a 2 MB plugin binary; it must be an optional separately versioned model/resource.
 
