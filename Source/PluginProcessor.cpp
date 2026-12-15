@@ -54,7 +54,7 @@ public:
   return jobHasFinished;
  }
 private:
- HuntericeRecordsM1AudioProcessor& owner;int index;juce::File directory;juce::String expectedSourcePath;std::function<void(bool,juce::String)> done;
+ HuntericeRecordsM1AudioProcessor& owner;int index;juce::File directory;std::shared_ptr<const HuntericeRecordsM1AudioProcessor::Track> expectedSource;std::function<void(bool,juce::String)> done;
 };
 
 class M1KeyMatch final : public juce::ThreadPoolJob {
