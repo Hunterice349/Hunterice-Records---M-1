@@ -1,7 +1,7 @@
 name: M-1 Cross-platform build
 on:
   push:
-    branches: [main, feature/m1-vst3-foundation, feature/m1-d-processing-rack, feature/m1-match-key, feature/m1-color-scratch-scrub]
+    branches: [main, feature/m1-vst3-foundation, feature/m1-d-processing-rack, feature/m1-match-key, feature/m1-color-scratch-scrub, work/m1-du-sampler-ui-20261215]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -21,6 +21,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Validate offline DU helper
+        run: |
+          python -m py_compile tools/du/m1_du.py
+          python -m unittest discover -s tools/du -p "test_*.py" -v
       - name: Restore supplied artwork archive from main
         run: |
           git fetch origin main --depth=1
