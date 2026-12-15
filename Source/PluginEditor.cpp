@@ -56,6 +56,27 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  for(int i=0;i<6;++i)attach[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.parameters,ids[i],*sl[i]);
 
  dPanel.setVisible(false);addAndMakeVisible(dPanel);dPanel.setAlwaysOnTop(true);
+ stemPanel.setVisible(false);addAndMakeVisible(stemPanel);stemPanel.setAlwaysOnTop(true);
+ stemTitle.setText("DU STEM MIXER",juce::dontSendNotification);
+ stemTitle.setColour(juce::Label::textColourId,juce::Colour(0xffe9f4fb));
+ stemTitle.setFont(juce::Font(19.0f,juce::Font::bold));stemPanel.addAndMakeVisible(stemTitle);
+ style(stemClose);stemPanel.addAndMakeVisible(stemClose);stemClose.onClick=[this]{hideStemPanel();};
+ const std::array<juce::String,4> stemNames={"DRUMS","BASS","OTHER","VOCALS"};
+ for(size_t i=0;i<4;++i){
+  stemLabels[i].setText(stemNames[i],juce::dontSendNotification);
+  stemLabels[i].setColour(juce::Label::textColourId,juce::Colour(0xffb7c8d4));
+  stemLabels[i].setFont(juce::Font(12.0f,juce::Font::bold));stemPanel.addAndMakeVisible(stemLabels[i]);
+  stemSliders[i].setSliderStyle(juce::Slider::LinearHorizontal);
+  stemSliders[i].setRange(0.0,1.0,0.001);stemSliders[i].setTextBoxStyle(juce::Slider::TextBoxRight,false,64,22);
+  stemSliders[i].setColour(juce::Slider::trackColourId,juce::Colour(0xff58b9db));
+  stemSliders[i].setColour(juce::Slider::thumbColourId,juce::Colour(0xffe7f7ff));
+  stemSliders[i].setColour(juce::Slider::textBoxTextColourId,juce::Colours::white);
+  stemSliders[i].setColour(juce::Slider::textBoxBackgroundColourId,juce::Colour(0xff151b22));
+  stemSliders[i].setColour(juce::Slider::textBoxOutlineColourId,juce::Colour(0xff354956));
+  stemPanel.addAndMakeVisible(stemSliders[i]);
+  stemMuteButtons[i].setButtonText("MUTE");stemMuteButtons[i].setColour(juce::ToggleButton::textColourId,juce::Colours::white);
+  stemPanel.addAndMakeVisible(stemMuteButtons[i]);
+ }
  dTitle.setText("DECK PROCESSING",juce::dontSendNotification);
  dTitle.setColour(juce::Label::textColourId,juce::Colour(0xffe9f4fb));
  dTitle.setFont(juce::Font(19.0f,juce::Font::bold));dPanel.addAndMakeVisible(dTitle);
@@ -258,7 +279,7 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
  b(dButtonB,842,525,72,64);b(bpmB,924,530,76,52);b(downB,1007,528,42,58);b(upB,1055,528,42,58);b(mkB,1105,525,70,64);
  b(mixA,193,615,86,86);b(panA,397,615,86,86);b(mixB,842,615,86,86);b(panB,1048,615,86,86);
  b(du,602,526,142,142);b(status,470,732,440,20);
- b(dPanel,430,155,516,420);
+ b(dPanel,430,155,516,420);b(stemPanel,438,190,500,360);
 
  // Scale typography and the D-rack's internal layout with the chassis too.
  const float fs=juce::jmax(8.0f,11.0f*s);
@@ -270,6 +291,17 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
  dClose.setBounds(juce::roundToInt(466*s),juce::roundToInt(10*s),juce::roundToInt(34*s),juce::roundToInt(32*s));
  dEnableToggle.setBounds(juce::roundToInt(20*s),juce::roundToInt(54*s),juce::roundToInt(180*s),juce::roundToInt(28*s));
  dAutoToggle.setBounds(juce::roundToInt(220*s),juce::roundToInt(54*s),juce::roundToInt(180*s),juce::roundToInt(28*s));
+ stemTitle.setFont(juce::Font(19.0f*s,juce::Font::bold));
+ stemTitle.setBounds(juce::roundToInt(18*s),juce::roundToInt(12*s),juce::roundToInt(420*s),juce::roundToInt(34*s));
+ stemClose.setBounds(juce::roundToInt(450*s),juce::roundToInt(10*s),juce::roundToInt(34*s),juce::roundToInt(32*s));
+ for(int i=0;i<4;++i){
+  const int y=88+i*62;
+  stemLabels[static_cast<size_t>(i)].setBounds(juce::roundToInt(24*s),juce::roundToInt(y*s),juce::roundToInt(90*s),juce::roundToInt(28*s));
+  stemLabels[static_cast<size_t>(i)].setFont(juce::Font(fs,juce::Font::bold));
+  stemSliders[static_cast<size_t>(i)].setBounds(juce::roundToInt(116*s),juce::roundToInt(y*s),juce::roundToInt(255*s),juce::roundToInt(30*s));
+  stemSliders[static_cast<size_t>(i)].setTextBoxStyle(juce::Slider::TextBoxRight,false,juce::jmax(40,juce::roundToInt(58*s)),juce::jmax(16,juce::roundToInt(22*s)));
+  stemMuteButtons[static_cast<size_t>(i)].setBounds(juce::roundToInt(382*s),juce::roundToInt(y*s),juce::roundToInt(92*s),juce::roundToInt(30*s));
+ }
  for(int i=0;i<7;++i){
   const int y=99+i*43;
   dLabels[size_t(i)].setBounds(juce::roundToInt(22*s),juce::roundToInt(y*s),juce::roundToInt(142*s),juce::roundToInt(27*s));
@@ -295,6 +327,20 @@ void HuntericeRecordsM1AudioProcessorEditor::showDPanel(int deck){
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::hideDPanel(){dPanel.setVisible(false);statusText("M-1 READY");}
+void HuntericeRecordsM1AudioProcessorEditor::showStemPanel(int deck){
+ if(!proc.getStemSet(deck)){statusText("No separated stems are loaded for this deck.");return;}
+ stemDeck=deck;stemAttachments={};stemMuteAttachments={};
+ const juce::String suffix=deck==0?"A":"B";
+ const std::array<juce::String,4> names={"Drums","Bass","Other","Vocals"};
+ for(size_t i=0;i<4;++i){
+  stemAttachments[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(proc.parameters,"stem"+names[i]+suffix,stemSliders[i]);
+  stemMuteAttachments[i]=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(proc.parameters,"stemMute"+names[i]+suffix,stemMuteButtons[i]);
+ }
+ stemTitle.setText("DECK "+suffix+"  /  FOUR-STEM MIXER",juce::dontSendNotification);
+ dPanel.setVisible(false);stemPanel.setVisible(true);stemPanel.toFront(true);
+ statusText("DU STEM MIXER — DECK "+suffix);
+}
+void HuntericeRecordsM1AudioProcessorEditor::hideStemPanel(){stemPanel.setVisible(false);statusText("M-1 READY");}
 
 void HuntericeRecordsM1AudioProcessorEditor::loadDroppedFile(int i,const juce::File&f){
  if(i<0||i>1||!f.existsAsFile())return;
@@ -373,7 +419,17 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
  statusText("DU: separating Deck "+juce::String(deck==0?"A":"B")+" offline. The editor will stay open.");
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
  proc.separateTrackAsync(deck,duModelDirectory,duOutputDirectory,[safe,deck](bool ok,juce::String message){
-  if(safe)safe->statusText(ok?"DU COMPLETE — "+message:"DU FAILED — "+message);
+  if(!safe)return;
+  if(!ok){safe->statusText("DU FAILED — "+message);return;}
+  auto track=safe->proc.getTrack(deck);
+  if(!track){safe->statusText("DU finished, but source deck is unavailable.");return;}
+  const auto folder=safe->duOutputDirectory.getChildFile(juce::File(track->path).getFileNameWithoutExtension());
+  safe->statusText("DU COMPLETE — loading stems into mixer...");
+  safe->proc.loadStemSetAsync(deck,folder,[safe,deck,message](bool loaded,juce::String error){
+   if(!safe)return;
+   if(loaded){safe->statusText("DU READY — "+message);safe->showStemPanel(deck);}
+   else safe->statusText("DU STEM LOAD FAILED — "+error);
+  });
  });
 }
 
