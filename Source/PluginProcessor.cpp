@@ -65,6 +65,12 @@ public:
   if(!a||!b){finish(false,"Load both decks before using Match Key.");return jobHasFinished;}
   auto ka=m1::detectKey(a->audio,a->rate); auto kb=m1::detectKey(b->audio,b->rate);
   if(ka.tonic<0||kb.tonic<0){finish(false,"Could not detect a stable musical key. Try a longer tonal section.");return jobHasFinished;}
+  // Analysis runs off the audio thread. Do not apply a result if either
+  // deck was replaced while the key detector was working.
+  if(owner.getTrack(0)!=a||owner.getTrack(1)!=b){
+   finish(false,"A deck changed during Match Key analysis; the stale result was discarded.");
+   return jobHasFinished;
+  }
   const auto& from=sourceDeck==0?ka:kb; const auto& to=sourceDeck==0?kb:ka;
   const int shift=m1::findBestMatchShift(from,to);
   owner.applyMatchKey(sourceDeck,ka,kb);
