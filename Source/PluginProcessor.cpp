@@ -160,6 +160,14 @@ public:
   const auto resultFolder=outputDir.getChildFile(source->path.isNotEmpty()
       ?juce::File(source->path).getFileNameWithoutExtension()
       :juce::String("source"));
+  if(owner.getTrack(sourceDeck)!=source){
+   // This folder can only have been created by this job: the helper refuses
+   // to overwrite an existing destination. Remove stale output rather than
+   // allowing it to be attached to a replacement track.
+   if(resultFolder.isDirectory())resultFolder.deleteRecursively();
+   finish(false,"Deck source changed during DU separation; stale results were discarded.");
+   return jobHasFinished;
+  }
   const bool complete=resultFolder.getChildFile("drums.wav").existsAsFile()
       &&resultFolder.getChildFile("bass.wav").existsAsFile()
       &&resultFolder.getChildFile("other.wav").existsAsFile()
