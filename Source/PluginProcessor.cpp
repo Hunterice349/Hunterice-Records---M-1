@@ -197,6 +197,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HuntericeRecordsM1AudioProce
   for(const auto* stem : {"Drums","Bass","Other","Vocals"}){
    p.add(std::make_unique<P>("stem"+juce::String(stem)+deck,"Stem "+juce::String(stem)+" "+deck,0.0f,1.0f,1.0f));
    p.add(std::make_unique<juce::AudioParameterBool>("stemMute"+juce::String(stem)+deck,"Mute "+juce::String(stem)+" "+deck,false));
+   p.add(std::make_unique<juce::AudioParameterBool>("stemSolo"+juce::String(stem)+deck,"Solo "+juce::String(stem)+" "+deck,false));
   }
  for(const auto& deck : {juce::String("A"),juce::String("B")}){
   p.add(std::make_unique<juce::AudioParameterBool>("dEnable"+deck,"D Rack "+deck,false));
@@ -309,16 +310,21 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     const auto stemSetB = std::atomic_load(&stemsB);
     if (!trackA && !trackB) return;
     const char* stemNames[]={"Drums","Bass","Other","Vocals"};
-    float stemGainA[4]{},stemGainB[4]{}; bool stemMuteA[4]{},stemMuteB[4]{};
+    float stemGainA[4]{},stemGainB[4]{}; bool stemMuteA[4]{},stemMuteB[4]{},stemSoloA[4]{},stemSoloB[4]{};
     for(int st=0;st<4;++st){
      const auto* ga=parameters.getRawParameterValue("stem"+juce::String(stemNames[st])+"A");
      const auto* gb=parameters.getRawParameterValue("stem"+juce::String(stemNames[st])+"B");
      const auto* ma=parameters.getRawParameterValue("stemMute"+juce::String(stemNames[st])+"A");
      const auto* mb=parameters.getRawParameterValue("stemMute"+juce::String(stemNames[st])+"B");
+     const auto* sa=parameters.getRawParameterValue("stemSolo"+juce::String(stemNames[st])+"A");
+     const auto* sb=parameters.getRawParameterValue("stemSolo"+juce::String(stemNames[st])+"B");
      stemGainA[st]=ga?ga->load():1.0f;stemGainB[st]=gb?gb->load():1.0f;
      stemMuteA[st]=ma&&ma->load()>0.5f;stemMuteB[st]=mb&&mb->load()>0.5f;
+     stemSoloA[st]=sa&&sa->load()>0.5f;stemSoloB[st]=sb&&sb->load()>0.5f;
     }
 
+    const bool anySoloA=std::any_of(std::begin(stemSoloA),std::end(stemSoloA),[](bool v){return v;});
+    const bool anySoloB=std::any_of(std::begin(stemSoloB),std::end(stemSoloB),[](bool v){return v;});
     shifterA.setSemitones(pitchShiftA.load());
     shifterB.setSemitones(pitchShiftB.load());
     gainA.setTargetValue(std::pow(parameters.getRawParameterValue("mixA")->load(), 2.0f) * 0.5f);
@@ -365,7 +371,7 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
             const double sampleB=sourceStartB+static_cast<double>(offset+i)*playbackB*(trackB?trackB->rate/rate:1.0);
             if(stemSetA){
              float l=0.0f,r=0.0f;const double stemPosition=sampleA*(stemSetA->rate/(trackA?trackA->rate:stemSetA->rate));
-             for(int st=0;st<4;++st)if(!stemMuteA[st]){l+=readSample(stemSetA->audio[static_cast<size_t>(st)],0,stemPosition)*stemGainA[st];r+=readSample(stemSetA->audio[static_cast<size_t>(st)],1,stemPosition)*stemGainA[st];}
+             for(int st=0;st<4;++st)if(!stemMuteA[st]&&(!anySoloA||stemSoloA[st])){l+=readSample(stemSetA->audio[static_cast<size_t>(st)],0,stemPosition)*stemGainA[st];r+=readSample(stemSetA->audio[static_cast<size_t>(st)],1,stemPosition)*stemGainA[st];}
              deckBufferA.setSample(0,i,l);deckBufferA.setSample(1,i,r);
             }else{
              deckBufferA.setSample(0,i,trackA?readSample(trackA->audio,0,sampleA):0.0f);
@@ -373,7 +379,7 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
             }
             if(stemSetB){
              float l=0.0f,r=0.0f;const double stemPosition=sampleB*(stemSetB->rate/(trackB?trackB->rate:stemSetB->rate));
-             for(int st=0;st<4;++st)if(!stemMuteB[st]){l+=readSample(stemSetB->audio[static_cast<size_t>(st)],0,stemPosition)*stemGainB[st];r+=readSample(stemSetB->audio[static_cast<size_t>(st)],1,stemPosition)*stemGainB[st];}
+             for(int st=0;st<4;++st)if(!stemMuteB[st]&&(!anySoloB||stemSoloB[st])){l+=readSample(stemSetB->audio[static_cast<size_t>(st)],0,stemPosition)*stemGainB[st];r+=readSample(stemSetB->audio[static_cast<size_t>(st)],1,stemPosition)*stemGainB[st];}
              deckBufferB.setSample(0,i,l);deckBufferB.setSample(1,i,r);
             }else{
              deckBufferB.setSample(0,i,trackB?readSample(trackB->audio,0,sampleB):0.0f);
