@@ -35,6 +35,7 @@ public:
  JobStatus runJob() override {
   static const char* names[]={"drums","bass","other","vocals"};
   auto set=std::make_shared<HuntericeRecordsM1AudioProcessor::StemSet>();
+  set->directory=directory.getFullPathName();
   juce::AudioFormatManager formats;formats.registerBasicFormats();juce::String error;
   for(int i=0;i<4;++i){
    auto file=directory.getChildFile(juce::String(names[i])+".wav");
@@ -565,6 +566,8 @@ void HuntericeRecordsM1AudioProcessor::collectRetired(){
 void HuntericeRecordsM1AudioProcessor::getStateInformation(juce::MemoryBlock&d){
  auto s=parameters.copyState();auto x=getTrack(0),y=getTrack(1);
  s.setProperty("aPath",x?x->path:juce::String(),nullptr);s.setProperty("bPath",y?y->path:juce::String(),nullptr);
+ auto sa=getStemSet(0),sb=getStemSet(1);
+ s.setProperty("aStemPath",sa?sa->directory:juce::String(),nullptr);s.setProperty("bStemPath",sb?sb->directory:juce::String(),nullptr);
  s.setProperty("aBpm",bpmA.load(),nullptr);s.setProperty("bBpm",bpmB.load(),nullptr);
  s.setProperty("editorWidth",editorWidth.load(),nullptr);s.setProperty("editorHeight",editorHeight.load(),nullptr);
  if(auto xml=s.createXml())copyXmlToBinary(*xml,d);
@@ -574,10 +577,14 @@ void HuntericeRecordsM1AudioProcessor::setStateInformation(const void*d,int n){
  std::unique_ptr<juce::XmlElement>x(getXmlFromBinary(d,n));if(!x)return;
  auto s=juce::ValueTree::fromXml(*x);if(!s.isValid()||!s.hasType("M1_STATE"))return;
  auto ap=s.getProperty("aPath").toString(),bp=s.getProperty("bPath").toString();
+ auto asp=s.getProperty("aStemPath").toString(),bsp=s.getProperty("bStemPath").toString();
  const double av=s.getProperty("aBpm",120.0),bv=s.getProperty("bBpm",120.0);
  setEditorSize(static_cast<int>(s.getProperty("editorWidth",1032)),static_cast<int>(s.getProperty("editorHeight",576)));
- for(auto*k:{"aPath","bPath","aBpm","bBpm","editorWidth","editorHeight"})s.removeProperty(k,nullptr);
- parameters.replaceState(s);bpmA.store(av);bpmB.store(bv);restorePath(0,ap,av);restorePath(1,bp,bv);
+ for(auto*k:{"aPath","bPath","aStemPath","bStemPath","aBpm","bBpm","editorWidth","editorHeight"})s.removeProperty(k,nullptr);
+ parameters.replaceState(s);bpmA.store(av);bpmB.store(bv);
+ restorePath(0,ap,av);restorePath(1,bp,bv);
+ if(asp.isNotEmpty())loadStemSetAsync(0,juce::File(asp),{});
+ if(bsp.isNotEmpty())loadStemSetAsync(1,juce::File(bsp),{});
 }
 juce::AudioProcessorEditor* HuntericeRecordsM1AudioProcessor::createEditor(){return new HuntericeRecordsM1AudioProcessorEditor(*this);}
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter(){return new HuntericeRecordsM1AudioProcessor();}
