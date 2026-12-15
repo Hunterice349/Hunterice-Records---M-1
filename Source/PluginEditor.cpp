@@ -73,8 +73,18 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  waveA.setOnEmptyClick([this]{choose(0);});waveB.setOnEmptyClick([this]{choose(1);});
  downA.onClick=[this]{proc.adjustBpm(0,-.1);};upA.onClick=[this]{proc.adjustBpm(0,.1);};
  downB.onClick=[this]{proc.adjustBpm(1,-.1);};upB.onClick=[this]{proc.adjustBpm(1,.1);};
- mkA.onClick=[this]{statusText("Match Key DSP is not enabled yet.");};
- mkB.onClick=[this]{statusText("Match Key DSP is not enabled yet.");};
+ mkA.setTooltip("Analyse both decks and match Deck A pitch to Deck B key");
+ mkB.setTooltip("Analyse both decks and match Deck B pitch to Deck A key");
+ mkA.onClick=[this]{
+  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
+  statusText("MATCH KEY - analysing both tracks...");
+  proc.matchKeyAsync(0,[safe](bool ok,juce::String message){if(safe)safe->statusText(ok?message:"MATCH KEY FAILED - "+message);});
+ };
+ mkB.onClick=[this]{
+  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
+  statusText("MATCH KEY - analysing both tracks...");
+  proc.matchKeyAsync(1,[safe](bool ok,juce::String message){if(safe)safe->statusText(ok?message:"MATCH KEY FAILED - "+message);});
+ };
  du.onClick=[this]{statusText("DU stem separation is not enabled yet.");};
  statusText("M-1 READY — click a deck screen to load audio.");startTimerHz(24);
 }
