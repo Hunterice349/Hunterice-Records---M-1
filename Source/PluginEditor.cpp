@@ -428,17 +428,27 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
   statusText("DU: could not create the stems output folder.");
   return;
  }
+ const auto sourcePath=proc.getTrack(deck)->path;
+ const auto outputDirectory=duOutputDirectory;
  statusText("DU: separating Deck "+juce::String(deck==0?"A":"B")+" offline. The editor will stay open.");
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
- proc.separateTrackAsync(deck,duModelDirectory,duOutputDirectory,[safe,deck](bool ok,juce::String message){
+ proc.separateTrackAsync(deck,duModelDirectory,outputDirectory,[safe,deck,sourcePath,outputDirectory](bool ok,juce::String message){
   if(!safe)return;
   if(!ok){safe->statusText("DU FAILED — "+message);return;}
-  auto track=safe->proc.getTrack(deck);
-  if(!track){safe->statusText("DU finished, but source deck is unavailable.");return;}
-  const auto folder=safe->duOutputDirectory.getChildFile(juce::File(track->path).getFileNameWithoutExtension());
-  safe->statusText("DU COMPLETE — loading stems into mixer...");
-  safe->proc.loadStemSetAsync(deck,folder,[safe,deck,message](bool loaded,juce::String error){
+  const auto currentTrack=safe->proc.getTrack(deck);
+  if(!currentTrack||currentTrack->path!=sourcePath){
+   safe->statusText("DU COMPLETE — original stems saved, but the deck source changed; they were not loaded.");
+   return;
+  }
+  const auto folder=outputDirectory.getChildFile(juce::File(sourcePath).getFileNameWithoutExtension());
+  safe->statusText("DU COMPLETE — validating and loading four stems...");
+  safe->proc.loadStemSetAsync(deck,folder,[safe,deck,sourcePath,message](bool loaded,juce::String error){
    if(!safe)return;
+   const auto latestTrack=safe->proc.getTrack(deck);
+   if(!latestTrack||latestTrack->path!=sourcePath){
+    safe->statusText("DU STEM LOAD CANCELLED — deck source changed.");
+    return;
+   }
    if(loaded){safe->statusText("DU READY — "+message);safe->showStemPanel(deck);}
    else safe->statusText("DU STEM LOAD FAILED — "+error);
   });
