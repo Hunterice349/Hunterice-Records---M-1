@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 #include <cmath>
 #include <algorithm>
+#include <numeric>
 
 namespace {
 float readSample(const juce::AudioBuffer<float>& b,int c,double p) noexcept {
@@ -26,6 +27,24 @@ private:
 };
 }
 
+class M1KeyMatch final : public juce::ThreadPoolJob {
+public:
+ M1KeyMatch(HuntericeRecordsM1AudioProcessor& p,int deck,std::function<void(bool,juce::String)> cb) : ThreadPoolJob("M-1 Match Key"),owner(p),sourceDeck(deck),done(std::move(cb)) {}
+ JobStatus runJob() override {
+  auto a=owner.getTrack(0), b=owner.getTrack(1);
+  if(!a||!b){finish(false,"Load both decks before using Match Key.");return jobHasFinished;}
+  auto ka=m1::detectKey(a->audio,a->rate); auto kb=m1::detectKey(b->audio,b->rate);
+  if(ka.tonic<0||kb.tonic<0){finish(false,"Could not detect a stable musical key. Try a longer tonal section.");return jobHasFinished;}
+  const auto& from=sourceDeck==0?ka:kb; const auto& to=sourceDeck==0?kb:ka;
+  int shift=(to.tonic-from.tonic+12)%12; if(shift>6)shift-=12;
+  owner.applyMatchKey(sourceDeck,ka,kb);
+  finish(true,juce::String(sourceDeck==0?"Deck A: ":"Deck B: ")+from.name()+" -> "+to.name()+" ("+(shift>=0?"+":"")+juce::String(shift)+" semitones)");
+  return jobHasFinished;
+ }
+private:
+ void finish(bool ok,juce::String message){if(done){auto cb=done;juce::MessageManager::callAsync([cb,ok,message]{cb(ok,message);});}}
+ HuntericeRecordsM1AudioProcessor& owner; int sourceDeck; std::function<void(bool,juce::String)> done;
+};
 HuntericeRecordsM1AudioProcessor::HuntericeRecordsM1AudioProcessor()
  :AudioProcessor(BusesProperties().withOutput("Output",juce::AudioChannelSet::stereo(),true)),
   parameters(*this,nullptr,"M1_STATE",makeParameters()){}
