@@ -76,6 +76,8 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   stemPanel.addAndMakeVisible(stemSliders[i]);
   stemMuteButtons[i].setButtonText("MUTE");stemMuteButtons[i].setColour(juce::ToggleButton::textColourId,juce::Colours::white);
   stemPanel.addAndMakeVisible(stemMuteButtons[i]);
+  stemSoloButtons[i].setButtonText("SOLO");stemSoloButtons[i].setColour(juce::ToggleButton::textColourId,juce::Colours::white);
+  stemPanel.addAndMakeVisible(stemSoloButtons[i]);
  }
  dTitle.setText("DECK PROCESSING",juce::dontSendNotification);
  dTitle.setColour(juce::Label::textColourId,juce::Colour(0xffe9f4fb));
@@ -300,7 +302,8 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
   stemLabels[static_cast<size_t>(i)].setFont(juce::Font(fs,juce::Font::bold));
   stemSliders[static_cast<size_t>(i)].setBounds(juce::roundToInt(116*s),juce::roundToInt(y*s),juce::roundToInt(255*s),juce::roundToInt(30*s));
   stemSliders[static_cast<size_t>(i)].setTextBoxStyle(juce::Slider::TextBoxRight,false,juce::jmax(40,juce::roundToInt(58*s)),juce::jmax(16,juce::roundToInt(22*s)));
-  stemMuteButtons[static_cast<size_t>(i)].setBounds(juce::roundToInt(382*s),juce::roundToInt(y*s),juce::roundToInt(92*s),juce::roundToInt(30*s));
+  stemMuteButtons[static_cast<size_t>(i)].setBounds(juce::roundToInt(376*s),juce::roundToInt(y*s),juce::roundToInt(62*s),juce::roundToInt(30*s));
+  stemSoloButtons[static_cast<size_t>(i)].setBounds(juce::roundToInt(440*s),juce::roundToInt(y*s),juce::roundToInt(52*s),juce::roundToInt(30*s));
  }
  for(int i=0;i<7;++i){
   const int y=99+i*43;
@@ -329,12 +332,13 @@ void HuntericeRecordsM1AudioProcessorEditor::showDPanel(int deck){
 void HuntericeRecordsM1AudioProcessorEditor::hideDPanel(){dPanel.setVisible(false);statusText("M-1 READY");}
 void HuntericeRecordsM1AudioProcessorEditor::showStemPanel(int deck){
  if(!proc.getStemSet(deck)){statusText("No separated stems are loaded for this deck.");return;}
- stemDeck=deck;stemAttachments={};stemMuteAttachments={};
+ stemDeck=deck;stemAttachments={};stemMuteAttachments={};stemSoloAttachments={};
  const juce::String suffix=deck==0?"A":"B";
  const std::array<juce::String,4> names={"Drums","Bass","Other","Vocals"};
  for(size_t i=0;i<4;++i){
   stemAttachments[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(proc.parameters,"stem"+names[i]+suffix,stemSliders[i]);
   stemMuteAttachments[i]=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(proc.parameters,"stemMute"+names[i]+suffix,stemMuteButtons[i]);
+  stemSoloAttachments[i]=std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(proc.parameters,"stemSolo"+names[i]+suffix,stemSoloButtons[i]);
  }
  stemTitle.setText("DECK "+suffix+"  /  FOUR-STEM MIXER",juce::dontSendNotification);
  dPanel.setVisible(false);stemPanel.setVisible(true);stemPanel.toFront(true);
