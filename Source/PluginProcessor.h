@@ -40,5 +40,6 @@ private:
  double rate=48000.0, fallbackTime=0.0;
  juce::SmoothedValue<float> gainA,gainB,panA,panB;
  DState dStateA,dStateB;
+ float masterLimiterEnvelope=0.0f;
  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HuntericeRecordsM1AudioProcessor)
 };
