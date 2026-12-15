@@ -72,9 +72,15 @@ def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
         raise SeparationError(f"Python executable not found: {python_executable}")
     executable = str(Path(executable or python_executable).resolve())
 
-    # Use a private staging directory; never leave a partial stem set in the
-    # destination if Demucs fails or is cancelled.
     output_dir.mkdir(parents=True, exist_ok=True)
+    final_dir = output_dir / input_wav.stem
+    if final_dir.exists():
+        raise SeparationError(
+            f"Destination already exists; refusing to overwrite previous stems: {final_dir}"
+        )
+
+    # Build and verify the complete result in a private directory on the same
+    # filesystem. A single directory rename publishes all stems together.
     with tempfile.TemporaryDirectory(prefix="m1-du-", dir=str(output_dir)) as staging:
         staging_dir = Path(staging)
         command = [
@@ -100,27 +106,34 @@ def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
         if missing:
             raise SeparationError("Separation finished without all expected stems: " + ", ".join(missing))
 
-        # Promote only after all four stems exist. Names are stable for downstream
-        # UI integration and independent of Demucs' temporary output structure.
-        final_paths = {}
+        publish_dir = staging_dir / "publish"
+        publish_dir.mkdir()
+        final_paths = {
+            stem: str(final_dir / f"{stem}.wav")
+            for stem in STEMS
+        }
         for stem in STEMS:
-            destination = output_dir / f"{input_wav.stem}_{stem}.wav"
-            temporary_target = output_dir / f".{input_wav.stem}_{stem}.wav.tmp"
-            shutil.copyfile(source_stems / f"{stem}.wav", temporary_target)
-            os.replace(temporary_target, destination)
-            final_paths[stem] = str(destination)
+            shutil.copyfile(source_stems / f"{stem}.wav", publish_dir / f"{stem}.wav")
 
-    manifest = {
-        "engine": "Demucs",
-        "model": MODEL_NAME,
-        "offline": True,
-        "input": str(input_wav),
-        "stems": final_paths,
-    }
-    manifest_path = output_dir / f"{input_wav.stem}_m1_du.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        manifest = {
+            "engine": "Demucs",
+            "model": MODEL_NAME,
+            "offline": True,
+            "input": str(input_wav),
+            "stems": final_paths,
+        }
+        (publish_dir / "manifest.json").write_text(
+            json.dumps(manifest, indent=2), encoding="utf-8"
+        )
+        # os.rename fails rather than replacing an existing destination.
+        try:
+            os.rename(publish_dir, final_dir)
+        except FileExistsError as exc:
+            raise SeparationError(
+                f"Destination appeared during processing; no files were replaced: {final_dir}"
+            ) from exc
+
     return manifest
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Offline M-1 four-stem separation")
