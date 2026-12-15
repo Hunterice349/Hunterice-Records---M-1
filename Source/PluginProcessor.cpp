@@ -15,7 +15,9 @@ public:
  M1Import(HuntericeRecordsM1AudioProcessor&p,int i,juce::File f,std::function<void(bool,juce::String)> cb)
   :ThreadPoolJob("M-1 import"),owner(p),index(i),file(std::move(f)),done(std::move(cb)){}
  JobStatus runJob() override {
-  juce::String e;const bool ok=owner.loadTrack(index,file,e);
+  juce::String e;
+  const bool ok=!shouldExit()&&owner.loadTrack(index,file,e,[this]{return shouldExit();});
+  if(!ok&&e.isEmpty())e="Import cancelled.";
   if(done){auto cb=done;juce::MessageManager::callAsync([cb,ok,e]{cb(ok,e);});}
   return jobHasFinished;
  }
@@ -34,6 +36,7 @@ public:
   set->directory=directory.getFullPathName();
   juce::AudioFormatManager formats;formats.registerBasicFormats();juce::String error;
   for(int i=0;i<4;++i){
+   if(shouldExit()){error="Stem import cancelled.";break;}
    auto file=directory.getChildFile(juce::String(names[i])+".wav");
    std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
    if(!reader){error="Could not read stem: "+file.getFileName();break;}
@@ -43,6 +46,7 @@ public:
    auto& buffer=set->audio[static_cast<size_t>(i)];buffer.setSize(2,set->samples);buffer.clear();
    const bool stereo=reader->numChannels>1;
    if(!reader->read(&buffer,0,set->samples,0,true,stereo)){error="Could not decode stem: "+file.getFileName();break;}
+   if(shouldExit()){error="Stem import cancelled.";break;}
    if(!stereo)buffer.copyFrom(1,0,buffer,0,0,set->samples);
   }
   const auto currentTrack=owner.getTrack(index);
@@ -63,10 +67,14 @@ public:
  JobStatus runJob() override {
   auto a=owner.getTrack(0), b=owner.getTrack(1);
   if(!a||!b){finish(false,"Load both decks before using Match Key.");return jobHasFinished;}
-  auto ka=m1::detectKey(a->audio,a->rate); auto kb=m1::detectKey(b->audio,b->rate);
+  auto ka=m1::detectKey(a->audio,a->rate);
+  if(shouldExit())return jobHasFinished;
+  auto kb=m1::detectKey(b->audio,b->rate);
+  if(shouldExit())return jobHasFinished;
   if(ka.tonic<0||kb.tonic<0){finish(false,"Could not detect a stable musical key. Try a longer tonal section.");return jobHasFinished;}
   // Analysis runs off the audio thread. Do not apply a result if either
   // deck was replaced while the key detector was working.
+  if(shouldExit())return jobHasFinished;
   if(owner.getTrack(0)!=a||owner.getTrack(1)!=b){
    finish(false,"A deck changed during Match Key analysis; the stale result was discarded.");
    return jobHasFinished;
@@ -579,7 +587,9 @@ void HuntericeRecordsM1AudioProcessor::separateTrackAsync(
  }
  duJobs.addJob(new M1DUJob(*this,deck,modelDirectory,outputDirectory,std::move(callback)),true);
 }
-bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::String&e){
+bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::String&e,
+ const std::function<bool()>& shouldCancel){
+ if(shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
  if(i<0||i>1||!f.existsAsFile()){e="File not found";return false;}
  juce::AudioFormatManager fm;fm.registerBasicFormats();std::unique_ptr<juce::AudioFormatReader>rd(fm.createReaderFor(f));
  if(!rd||rd->sampleRate<8000||rd->sampleRate>96000||rd->lengthInSamples<1){e="Unsupported audio or sample rate (8–96 kHz supported)";return false;}
@@ -587,9 +597,11 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
  auto tr=std::make_shared<Track>();tr->audio.setSize(2,n);tr->audio.clear();tr->rate=rd->sampleRate;tr->path=f.getFullPathName();
  const bool stereo=rd->numChannels>1;
  if(!rd->read(&tr->audio,0,n,0,true,stereo)){e="Audio decode failed";return false;}
+ if(shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
  if(!stereo)tr->audio.copyFrom(1,0,tr->audio,0,0,n);
  tr->peaks.resize(640);
  for(size_t p=0;p<tr->peaks.size();++p){
+  if((p&15u)==0u&&shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
   const auto sampleCount=static_cast<size_t>(n);
   const int s=static_cast<int>(p*sampleCount/tr->peaks.size());
   const int z=juce::jmax(s+1,static_cast<int>((p+1)*sampleCount/tr->peaks.size()));
@@ -597,6 +609,9 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
   for(int c=0;c<2;++c)for(int j=s;j<juce::jmin(z,n);++j)v=juce::jmax(v,std::abs(tr->audio.getSample(c,j)));
   tr->peaks[p]=v;
  }
+ if(shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
+ const auto bpmResult=m1::detectBpm(tr->audio,tr->rate);
+ if(shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
  auto old=i==0?std::atomic_exchange(&a,tr):std::atomic_exchange(&b,tr);
  auto oldStems=i==0?std::atomic_exchange(&stemsA,std::shared_ptr<const StemSet>{})
                    :std::atomic_exchange(&stemsB,std::shared_ptr<const StemSet>{});
@@ -604,7 +619,6 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
   if(old)retired.push_back(std::move(old));
   if(oldStems)retiredStemSets.push_back(std::move(oldStems));
  }
- const auto bpmResult=m1::detectBpm(tr->audio,tr->rate);
  const double detected=bpmResult.valid()?bpmResult.bpm:120.0;
  (i==0?detectedBpmA:detectedBpmB).store(detected);
  (i==0?bpmA:bpmB).store(detected);
