@@ -1,6 +1,7 @@
 #include "MatchKey.h"
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace m1 {
 namespace {
