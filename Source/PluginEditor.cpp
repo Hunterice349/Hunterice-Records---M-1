@@ -433,7 +433,7 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
  const auto outputDirectory=duOutputDirectory;
  statusText("DU: separating Deck "+juce::String(deck==0?"A":"B")+" offline. The editor will stay open.");
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
- proc.separateTrackAsync(deck,duModelDirectory,outputDirectory,[safe,deck,sourcePath,outputDirectory](bool ok,juce::String message){
+ proc.separateTrackAsync(deck,duModelDirectory,outputDirectory,[safe,deck,sourceTrack,sourcePath,outputDirectory](bool ok,juce::String message){
   if(!safe)return;
   if(!ok){safe->statusText("DU FAILED — "+message);return;}
   const auto currentTrack=safe->proc.getTrack(deck);
