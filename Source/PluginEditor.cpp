@@ -437,7 +437,7 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
   if(!safe)return;
   if(!ok){safe->statusText("DU FAILED — "+message);return;}
   const auto currentTrack=safe->proc.getTrack(deck);
-  if(!currentTrack||currentTrack->path!=sourcePath){
+  if(!currentTrack||currentTrack!=sourceTrack){
    safe->statusText("DU COMPLETE — original stems saved, but the deck source changed; they were not loaded.");
    return;
   }
