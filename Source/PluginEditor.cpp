@@ -116,8 +116,8 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
  // shadows and highlights, which makes the control look skewed and off-centre.
  const auto bounds=juce::Rectangle<float>(0.0f,0.0f,
      static_cast<float>(getWidth()),static_cast<float>(getHeight()));
- const auto imageBounds=bounds.withSizeKeepingCentre(
-     juce::roundToInt(bounds.getWidth()),juce::roundToInt(bounds.getHeight()));
+ const auto imageBounds=bounds.withAspectRatio(
+     static_cast<float>(image.getWidth())/static_cast<float>(image.getHeight()));
  g.drawImageWithin(image,imageBounds.getX(),imageBounds.getY(),
                    imageBounds.getWidth(),imageBounds.getHeight(),
                    juce::RectanglePlacement::centred);
