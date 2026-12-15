@@ -39,6 +39,8 @@ public:
  float getPitchShift(int) const;
  static juce::AudioProcessorValueTreeState::ParameterLayout makeParameters();
 private:
+ struct CallbackGate { std::mutex mutex; HuntericeRecordsM1AudioProcessor* owner=nullptr; };
+ std::shared_ptr<CallbackGate> callbackGate;
  friend class M1KeyMatch;
  struct DState {
   float low180[2]{}, low4k[2]{}, compEnvelope[2]{}, limiterEnvelope[2]{}, transientEnvelope[2]{};
