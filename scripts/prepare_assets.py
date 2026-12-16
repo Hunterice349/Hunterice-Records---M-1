@@ -18,6 +18,13 @@ FILES = {
     "KnobMixB.png": ("Mix Track B.png", "Блок B", 192),
     "KnobPanB.png": ("Pan Track B.png", "Блок B", 192),
     "ButtonDU.png": ("Download Up.png", "Блок A", 256),
+    "ButtonD.png": ("D.png", "Блоки/Блок A/Кнопки A/D", 192),
+    "ButtonMK.png": ("MK.png", "Блоки/Блок A/Кнопки A/MK", 192),
+    "ArrowLeft.png": ("Стрелка 1.png", "Блоки/Блок A/Кнопки A/Стрелка 1", 128),
+    "ArrowRight.png": ("Стрелка 2.png", "Блоки/Блок A/Кнопки A/Стрелка 2", 128),
+    "BpmScreen.png": ("Экран BPM.png", "Блоки/Блок A/Кнопки A", 256),
+    "WaveA.png": ("Track A.png", "Визуал/Экраны/Экран A", 1000),
+    "WaveB.png": ("Track B.png", "Визуал/Экраны/Экран B", 1000),
 }
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
