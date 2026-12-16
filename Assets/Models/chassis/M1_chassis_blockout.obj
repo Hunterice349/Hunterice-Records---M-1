@@ -1,5 +1,5 @@
 # Hunterice Records M-1 chassis blockout
-# Procedural polygon mesh; units are millimetres
+# Procedural beveled polygon mesh; units are millimetres
 # Origin: centre of footprint at bottom plane; front is negative Y
 mtllib M1_chassis_blockout.mtl
 v -210 -145 0

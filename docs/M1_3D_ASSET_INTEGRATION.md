@@ -2,8 +2,16 @@
 
 ## Current baseline
 The editor uses JUCE 2D painting with the supplied front chassis image and layered 2.5D treatment.
-The first actual mesh source now exists at `Assets/Models/chassis/M1_chassis_blockout.obj`.
-It is a dimensional blockout, not yet a production-ready or runtime-integrated 3D chassis.
+A genuine beveled OBJ chassis blockout is now checked in at
+`Assets/Models/chassis/M1_chassis_blockout.obj`, generated reproducibly by
+`tools/3d/generate_m1_chassis.py`. It is a dimensional source model, not yet runtime-integrated
+or a final production enclosure.
+
+## Chassis model progress
+The current blockout has a 452 × 290 × 63 mm envelope, ten named objects, beveled edges,
+a full top aluminium plate, walnut side cheeks, a rear rail, bottom support and four fasteners.
+Still required: align geometry against approved reference measurements, add exact connector and
+control cut-outs, refine joinery/fasteners, create a reviewed render, and approve materials.
 
 ## Rendering strategy
 1. Author and approve source meshes outside the runtime plugin.
@@ -14,7 +22,7 @@ It is a dimensional blockout, not yet a production-ready or runtime-integrated 3
 6. Consider real-time 3D only after a separate prototype proves stable in FL Studio.
 
 ## Model order
-1. Chassis assembly (current blockout): refine bevels, panel geometry, cut-outs and joinery.
+1. Chassis assembly (blockout exists; refinement and approval remain).
 2. Six rotary controls with consistent scale, pivot, materials and 360-degree renders.
 3. D/MK/arrow/DU buttons with raised body and pressed/released states.
 4. BPM and waveform display assemblies.
@@ -29,4 +37,4 @@ It is a dimensional blockout, not yet a production-ready or runtime-integrated 3
 
 ## Exit criteria
 Do not call the interface full 3D until mesh-derived assets have been rendered, optimized,
-integrated and verified in target DAWs. The current OBJ is a blockout and is not that milestone.
+integrated and verified in target DAWs. The current OBJ remains a blockout and is not that milestone.
