@@ -181,7 +181,7 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
  if(image.isValid()){
   const float side=juce::jmin(bounds.getWidth(),bounds.getHeight());
   const float scale=side/static_cast<float>(juce::jmax(image.getWidth(),image.getHeight()));
-  const float angle=-3.0f*juce::MathConstants<float>::quarterPi+
+  const float angle=-1.5f*juce::MathConstants<float>::halfPi+
                     value*3.0f*juce::MathConstants<float>::halfPi;
   auto transform=juce::AffineTransform::translation(
       -0.5f*static_cast<float>(image.getWidth()),
