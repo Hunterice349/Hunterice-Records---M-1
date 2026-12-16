@@ -21,6 +21,12 @@ configure_file("${M1_CHASSIS_ASSETS}/M1_chassis_front.webp" "${M1_GENERATED_ASSE
 configure_file("${M1_CHASSIS_ASSETS}/D.png" "${M1_GENERATED_ASSETS}/ButtonD.png" COPYONLY)
 configure_file("${M1_CHASSIS_ASSETS}/MK.png" "${M1_GENERATED_ASSETS}/ButtonMK.png" COPYONLY)
 configure_file("${M1_CHASSIS_ASSETS}/DU.png" "${M1_GENERATED_ASSETS}/ButtonDU.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/Color.png" "${M1_GENERATED_ASSETS}/DialColor.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/Scretch.png" "${M1_GENERATED_ASSETS}/DialScratch.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/Mix A.png" "${M1_GENERATED_ASSETS}/DialMixA.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/Pan A.png" "${M1_GENERATED_ASSETS}/DialPanA.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/Mix B.png" "${M1_GENERATED_ASSETS}/DialMixB.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/Pan B.png" "${M1_GENERATED_ASSETS}/DialPanB.png" COPYONLY)
 configure_file("${M1_CHASSIS_ASSETS}/Track A.png" "${M1_GENERATED_ASSETS}/TrackA.png" COPYONLY)
 configure_file("${M1_CHASSIS_ASSETS}/Track B.png" "${M1_GENERATED_ASSETS}/TrackB.png" COPYONLY)
 configure_file("${M1_CHASSIS_ASSETS}/Экран BPM.png" "${M1_GENERATED_ASSETS}/BPMScreen.png" COPYONLY)
@@ -31,6 +37,12 @@ juce_add_binary_data(M1Assets NAMESPACE M1Assets SOURCES
   "${M1_GENERATED_ASSETS}/ButtonD.png"
   "${M1_GENERATED_ASSETS}/ButtonMK.png"
   "${M1_GENERATED_ASSETS}/ButtonDU.png"
+  "${M1_GENERATED_ASSETS}/DialColor.png"
+  "${M1_GENERATED_ASSETS}/DialScratch.png"
+  "${M1_GENERATED_ASSETS}/DialMixA.png"
+  "${M1_GENERATED_ASSETS}/DialPanA.png"
+  "${M1_GENERATED_ASSETS}/DialMixB.png"
+  "${M1_GENERATED_ASSETS}/DialPanB.png"
   "${M1_GENERATED_ASSETS}/TrackA.png"
   "${M1_GENERATED_ASSETS}/TrackB.png"
   "${M1_GENERATED_ASSETS}/BPMScreen.png"
