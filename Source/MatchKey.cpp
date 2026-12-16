@@ -153,7 +153,11 @@ int findBestMatchShift(const KeyResult& source,const KeyResult& target) noexcept
 }
 
 void PitchShifter::prepare(double sr, int) {
-    sampleRate=juce::jlimit(8000.0,192000.0,sr);
+    // Host sample rates should be valid, but keep the DSP state deterministic
+    // if a test harness or a misbehaving host supplies NaN/Inf.
+    sampleRate=std::isfinite(sr)
+        ? juce::jlimit(8000.0,192000.0,sr)
+        : 48000.0;
     smoothingCoefficient=std::exp(-1.0f/static_cast<float>(0.020*sampleRate));
     reset();
 }
@@ -167,6 +171,12 @@ void PitchShifter::reset() noexcept {
 }
 
 void PitchShifter::setSemitones(float semitones) noexcept {
+    // Reject non-finite automation/control values rather than allowing NaN
+    // to poison the ratio smoother and every subsequent audio block.
+    if(!std::isfinite(semitones)) {
+        targetRatio=1.0f;
+        return;
+    }
     const float safe=juce::jlimit(-24.0f,24.0f,semitones);
     targetRatio=std::pow(2.0f,safe/12.0f);
 }
