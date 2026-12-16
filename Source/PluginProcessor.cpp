@@ -681,11 +681,15 @@ void HuntericeRecordsM1AudioProcessor::setBpm(int i,double v){
  if(i<0||i>1||!std::isfinite(v))return;
  auto& target=i==0?bpmA:bpmB;
  auto& offset=i==0?seekA:seekB;
+ // Snapshot the host clock once: loading it twice can straddle an audio
+ // block update and introduce a position jump while changing BPM.
+ const double anchorTime=hostTime.load(std::memory_order_relaxed);
  const double oldRatio=getPlaybackRatio(i);
- const double sourcePosition=hostTime.load()*oldRatio+offset.load();
+ const double sourcePosition=anchorTime*oldRatio+offset.load(std::memory_order_relaxed);
  target.store(juce::jlimit(60.0,200.0,v));
  const double newRatio=getPlaybackRatio(i);
- offset.store(sourcePosition-hostTime.load()*newRatio);
+ offset.store(m1::scratch::seekOffsetForPosition(sourcePosition,anchorTime,newRatio),
+              std::memory_order_relaxed);
 }
 double HuntericeRecordsM1AudioProcessor::getBpm(int i)const{return i<0||i>1?120.0:(i==0?bpmA:bpmB).load();}
 double HuntericeRecordsM1AudioProcessor::getDetectedBpm(int i)const{return i<0||i>1?120.0:(i==0?detectedBpmA:detectedBpmB).load();}
@@ -698,7 +702,8 @@ double HuntericeRecordsM1AudioProcessor::getPlaybackRatio(int i)const noexcept{
 void HuntericeRecordsM1AudioProcessor::seek(int i,double s){
  if(i<0||i>1||!std::isfinite(s))return;
  const double ratio=getPlaybackRatio(i);
- (i==0?seekA:seekB).store(s-hostTime.load()*ratio);
+ const double anchorTime=hostTime.load(std::memory_order_relaxed);
+ (i==0?seekA:seekB).store(m1::scratch::seekOffsetForPosition(s,anchorTime,ratio),std::memory_order_relaxed);
 }
 double HuntericeRecordsM1AudioProcessor::position(int i)const{
  if(i<0||i>1)return 0.0;
@@ -732,7 +737,8 @@ void HuntericeRecordsM1AudioProcessor::endScratch(int i){
  auto& active=i==0?scratchActiveA:scratchActiveB;
  if(!active.load(std::memory_order_acquire))return;
  const double pos=(i==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed);
- (i==0?seekA:seekB).store(pos-hostTime.load(std::memory_order_relaxed)*getPlaybackRatio(i),std::memory_order_relaxed);
+ const double anchorTime=hostTime.load(std::memory_order_relaxed);
+ (i==0?seekA:seekB).store(m1::scratch::seekOffsetForPosition(pos,anchorTime,getPlaybackRatio(i)),std::memory_order_relaxed);
  (i==0?scratchVelocityA:scratchVelocityB).store(0.0,std::memory_order_relaxed);
  active.store(false,std::memory_order_release);
 }
