@@ -67,7 +67,7 @@ private:
  };
  class Dial:public juce::Slider{
  public:
-  explicit Dial(juce::Image i):image(std::move(i)){
+  explicit Dial(juce::Image i,juce::Image atlas,int index):image(std::move(i)),meshAtlas(std::move(atlas)),atlasIndex(index){
    setSliderStyle(RotaryHorizontalVerticalDrag);setTextBoxStyle(NoTextBox,false,0,0);setRange(0,1,.001);
    valueEditor.setJustificationType(juce::Justification::centred);
    valueEditor.setColour(juce::Label::backgroundColourId,juce::Colour(0xee101820));
@@ -82,7 +82,8 @@ private:
   void paint(juce::Graphics&)override;
   void mouseDoubleClick(const juce::MouseEvent&)override;
  private:
-  juce::Image image;
+  juce::Image image,meshAtlas;
+  int atlasIndex=0;
   juce::Label valueEditor;
  };
  class BpmDisplay:public juce::Label{

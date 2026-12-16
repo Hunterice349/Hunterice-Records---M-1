@@ -52,3 +52,13 @@ This is source geometry arranged as a review/export asset sheet; it is not yet a
 sprite atlas and has not replaced the JUCE controls. Runtime bindings and parameter IDs
 remain unchanged. Next in this stage: author/validate switch and display assemblies, render
 approved meshes to optimized transparent atlases, and integrate with the existing fallback.
+
+
+## Stage 3 — offline mesh rendering and first JUCE integration
+The build now renders the six rotary OBJ assemblies into a transparent 24-frame-per-control
+atlas and renders released/pressed states for all nine push-buttons. The six JUCE rotary
+controls sample the correct 3D frame from the atlas according to their live parameter value.
+The original supplied 2D images remain as fallback if the generated atlas is unavailable.
+The rendering is performed offline with Pillow; the plugin does not create a GPU context.
+The push-button atlas is validated but is not yet wired to the button widgets. Full chassis
+and display mesh integration, final mechanical fit, and DAW runtime review remain open.

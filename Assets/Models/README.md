@@ -49,3 +49,7 @@ centre medallion. It also contains nine separately named push-button assemblies 
 D A/B, MK A/B, four BPM arrows and DU, each with a plunger, machined bezel and cap.
 The OBJ is an asset-sheet arrangement in millimetres, not the final physical panel layout.
 Materials are local in `controls/M1_controls.mtl`; CI regenerates and validates all source meshes.
+
+
+## Offline-rendered control atlases — Stage 3
+`Assets/Rendered3D/M1_knobs_atlas.png` and `M1_buttons_atlas.png` are generated from the Stage 2 OBJ source by `tools/3d/render_m1_atlases.py`. The 6-control knob atlas contains 24 angle frames per control; the button atlas contains released and pressed frames for all 9 push-buttons. The JUCE dials use the mesh-derived knob atlas with the supplied 2D skin as fallback. The renderer is offline; the plugin does not create a GPU context.

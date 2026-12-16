@@ -18,12 +18,12 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   mkArt(image(M1Assets::ButtonMK_png,M1Assets::ButtonMK_pngSize)),
   arrowLeftArt(image(M1Assets::ArrowLeft_png,M1Assets::ArrowLeft_pngSize)),
   arrowRightArt(image(M1Assets::ArrowRight_png,M1Assets::ArrowRight_pngSize)),
-  color(image(M1Assets::KnobColor_png,M1Assets::KnobColor_pngSize)),
-  scratch(image(M1Assets::KnobScratch_png,M1Assets::KnobScratch_pngSize)),
-  mixA(image(M1Assets::KnobMixA_png,M1Assets::KnobMixA_pngSize)),
-  panA(image(M1Assets::KnobPanA_png,M1Assets::KnobPanA_pngSize)),
-  mixB(image(M1Assets::KnobMixB_png,M1Assets::KnobMixB_pngSize)),
-  panB(image(M1Assets::KnobPanB_png,M1Assets::KnobPanB_pngSize)),
+  color(image(M1Assets::KnobColor_png,M1Assets::KnobColor_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),0),
+  scratch(image(M1Assets::KnobScratch_png,M1Assets::KnobScratch_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),1),
+  mixA(image(M1Assets::KnobMixA_png,M1Assets::KnobMixA_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),2),
+  panA(image(M1Assets::KnobPanA_png,M1Assets::KnobPanA_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),3),
+  mixB(image(M1Assets::KnobMixB_png,M1Assets::KnobMixB_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),4),
+  panB(image(M1Assets::KnobPanB_png,M1Assets::KnobPanB_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),5),
   waveA(p,0,image(M1Assets::WaveA_png,M1Assets::WaveA_pngSize)),
   waveB(p,1,image(M1Assets::WaveB_png,M1Assets::WaveB_pngSize)),
   bpmA(image(M1Assets::BpmScreen_png,M1Assets::BpmScreen_pngSize)),
@@ -171,42 +171,37 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
      (getValue()-getMinimum())/juce::jmax(0.0001,getMaximum()-getMinimum())));
  const float startAngle=-2.35619449f;
  const float angle=juce::jmap(value,startAngle,2.35619449f);
- const float radius=diameter*0.5f;
  auto circle=[&](float d){return juce::Rectangle<float>(d,d).withCentre(centre);};
-
- // Layered JUCE rendering gives the supplied control skins physical depth
- // without a real-time 3D context: cast shadow, machined outer shell,
- // bevelled metal rim, inset face, and a raised central hub.
  const auto shadow=circle(diameter*0.98f).translated(0.0f,diameter*0.045f);
- g.setColour(juce::Colour(0xd9000000));
- g.fillEllipse(shadow);
-
+ g.setColour(juce::Colour(0xd9000000));g.fillEllipse(shadow);
  auto shell=circle(diameter*0.96f);
  g.setGradientFill(juce::ColourGradient(
-     juce::Colour(0xff87939c),centre.x, shell.getY(),
+     juce::Colour(0xff87939c),centre.x,shell.getY(),
      juce::Colour(0xff10161c),centre.x,shell.getBottom(),false));
  g.fillEllipse(shell);
- g.setColour(juce::Colour(0xff05080b));
- g.drawEllipse(shell.reduced(0.7f),diameter*0.025f);
-
+ g.setColour(juce::Colour(0xff05080b));g.drawEllipse(shell.reduced(0.7f),diameter*0.025f);
  auto rim=circle(diameter*0.865f);
  g.setGradientFill(juce::ColourGradient(
      juce::Colour(0xfff0f4f6),rim.getX(),rim.getY(),
      juce::Colour(0xff343e47),rim.getRight(),rim.getBottom(),false));
  g.fillEllipse(rim);
- g.setColour(juce::Colour(0xff0a0e12));
- g.drawEllipse(rim.reduced(diameter*0.012f),diameter*0.012f);
-
+ g.setColour(juce::Colour(0xff0a0e12));g.drawEllipse(rim.reduced(diameter*0.012f),diameter*0.012f);
  auto face=circle(diameter*0.785f);
- g.setColour(juce::Colour(0xff080c10));
- g.fillEllipse(face.translated(0.0f,diameter*0.012f));
- if(image.isValid()){
-  g.saveState();
-  juce::Path clip;clip.addEllipse(face);
-  g.reduceClipRegion(clip);
+ g.setColour(juce::Colour(0xff080c10));g.fillEllipse(face.translated(0.0f,diameter*0.012f));
+ if(meshAtlas.isValid()){
+  const int frame=juce::jlimit(0,23,juce::roundToInt(value*23.0f));
+  const int sourceX=(frame%4)*96;
+  const int sourceY=(atlasIndex*6+frame/4)*96;
+  g.saveState();juce::Path clip;clip.addEllipse(face);g.reduceClipRegion(clip);
+  g.drawImage(meshAtlas,juce::roundToInt(face.getX()),juce::roundToInt(face.getY()),
+      juce::roundToInt(face.getWidth()),juce::roundToInt(face.getHeight()),
+      sourceX,sourceY,96,96);
+  g.restoreState();
+ }else if(image.isValid()){
+  g.saveState();juce::Path clip;clip.addEllipse(face);g.reduceClipRegion(clip);
   g.drawImageWithin(image,juce::roundToInt(face.getX()),juce::roundToInt(face.getY()),
-                    juce::roundToInt(face.getWidth()),juce::roundToInt(face.getHeight()),
-                    juce::RectanglePlacement::centred);
+      juce::roundToInt(face.getWidth()),juce::roundToInt(face.getHeight()),
+      juce::RectanglePlacement::centred);
   g.restoreState();
  }else{
   g.setGradientFill(juce::ColourGradient(
@@ -214,44 +209,19 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
       juce::Colour(0xff252d35),centre.x,face.getBottom(),false));
   g.fillEllipse(face);
  }
-
- // Fine radial machining marks make the knob read as a physical component.
  const float tickInner=diameter*0.405f,tickOuter=diameter*0.445f;
  for(int i=0;i<=10;++i){
   const float a=juce::jmap(static_cast<float>(i)/10.0f,startAngle,2.35619449f);
-  juce::Path tick;
-  tick.startNewSubPath(centre.x+std::cos(a)*tickInner,centre.y+std::sin(a)*tickInner);
+  juce::Path tick;tick.startNewSubPath(centre.x+std::cos(a)*tickInner,centre.y+std::sin(a)*tickInner);
   tick.lineTo(centre.x+std::cos(a)*tickOuter,centre.y+std::sin(a)*tickOuter);
   g.setColour(i==0||i==10?juce::Colour(0xffb5c3cc):juce::Colour(0xff596773));
   g.strokePath(tick,juce::PathStrokeType(i%5==0?1.8f:1.0f));
  }
-
- // Raised centre cap with a restrained cool highlight.
- auto hub=circle(diameter*0.27f);
- g.setColour(juce::Colour(0xff080c10));
- g.fillEllipse(hub.translated(0.0f,diameter*0.012f));
- auto hubFace=hub.reduced(diameter*0.012f);
- g.setGradientFill(juce::ColourGradient(
-     juce::Colour(0xffd5dde2),hubFace.getX(),hubFace.getY(),
-     juce::Colour(0xff39444d),hubFace.getRight(),hubFace.getBottom(),false));
- g.fillEllipse(hubFace);
- g.setColour(juce::Colour(0x887f9aaa));
- g.drawEllipse(hubFace.reduced(1.0f),1.0f);
-
- // The value arc and raised pointer move; the supplied face artwork stays fixed.
  juce::Path valueArc;
  valueArc.addCentredArc(centre.x,centre.y,diameter*0.475f,diameter*0.475f,
                         0.0f,startAngle,angle,true);
  g.setColour(juce::Colour(0xff68d8f5).withAlpha(0.96f));
  g.strokePath(valueArc,juce::PathStrokeType(2.4f,juce::PathStrokeType::curved,
-                                             juce::PathStrokeType::rounded));
- juce::Path pointer;
- pointer.startNewSubPath(centre.x+std::cos(angle)*diameter*0.30f,
-                         centre.y+std::sin(angle)*diameter*0.30f);
- pointer.lineTo(centre.x+std::cos(angle)*diameter*0.405f,
-                centre.y+std::sin(angle)*diameter*0.405f);
- g.setColour(juce::Colour(0xffeafaff));
- g.strokePath(pointer,juce::PathStrokeType(3.2f,juce::PathStrokeType::curved,
                                              juce::PathStrokeType::rounded));
 }
 void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::MouseEvent&){
