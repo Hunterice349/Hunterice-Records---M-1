@@ -152,7 +152,11 @@ def main():
         root = Path(temporary)
         extract(archive, root)
 
-        case = find_case(root)
+        # Prefer the user-supplied front chassis artwork committed in the
+        # repository. Convert WebP to the JPEG BinaryData resource expected by
+        # the editor; keep the archive lookup as a fallback for older checkouts.
+        supplied_case = output / "Chassis" / "M1_chassis_front.webp"
+        case = supplied_case if supplied_case.is_file() else find_case(root)
         save_rgb_case(case, output / "Case.jpg")
 
         for target, (filename, folder, width) in FILES.items():
