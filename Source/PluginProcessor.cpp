@@ -8,8 +8,14 @@
 #include <vector>
 
 namespace {
-float readSample(const juce::AudioBuffer<float>& b,int c,double p) noexcept {
- return m1::scratch::readWrappedSample(b,c,p);
+float readSample(const juce::AudioBuffer<float>& b,int channel,double position,bool loop) noexcept {
+ const int count=b.getNumSamples();
+ if(count<=0||channel<0||channel>=b.getNumChannels()||!std::isfinite(position))return 0.0f;
+ if(loop)return m1::scratch::readWrappedSample(b,channel,position);
+ if(position<0.0||position>=static_cast<double>(count))return 0.0f;
+ const int first=static_cast<int>(position), second=juce::jmin(first+1,count-1);
+ const float fraction=static_cast<float>(position-static_cast<double>(first));
+ return b.getSample(channel,first)+(b.getSample(channel,second)-b.getSample(channel,first))*fraction;
 }
 class M1Import final:public juce::ThreadPoolJob{
 public:
@@ -579,19 +585,19 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
             const double sampleB=sourceStartB+static_cast<double>(offset+i)*playbackB*(trackB?trackB->rate/rate:1.0);
             if(stemSetA){
              float l=0.0f,r=0.0f;const double stemPosition=sampleA*(stemSetA->rate/(trackA?trackA->rate:stemSetA->rate));
-             for(int st=0;st<4;++st){const float level=stemLevelA[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetA->audio[static_cast<size_t>(st)],0,stemPosition)*level;r+=readSample(stemSetA->audio[static_cast<size_t>(st)],1,stemPosition)*level;}}
+             for(int st=0;st<4;++st){const float level=stemLevelA[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetA->audio[static_cast<size_t>(st)],0,stemPosition,loopA.load(std::memory_order_relaxed))*level;r+=readSample(stemSetA->audio[static_cast<size_t>(st)],1,stemPosition,loopA.load(std::memory_order_relaxed))*level;}}
              deckBufferA.setSample(0,i,l);deckBufferA.setSample(1,i,r);
             }else{
-             deckBufferA.setSample(0,i,trackA?readSample(trackA->audio,0,sampleA):0.0f);
-             deckBufferA.setSample(1,i,trackA?readSample(trackA->audio,trackA->audio.getNumChannels()>1?1:0,sampleA):0.0f);
+             deckBufferA.setSample(0,i,trackA?readSample(trackA->audio,0,sampleA,loopA.load(std::memory_order_relaxed)):0.0f);
+             deckBufferA.setSample(1,i,trackA?readSample(trackA->audio,trackA->audio.getNumChannels()>1?1:0,sampleA,loopA.load(std::memory_order_relaxed)):0.0f);
             }
             if(stemSetB){
              float l=0.0f,r=0.0f;const double stemPosition=sampleB*(stemSetB->rate/(trackB?trackB->rate:stemSetB->rate));
-             for(int st=0;st<4;++st){const float level=stemLevelB[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetB->audio[static_cast<size_t>(st)],0,stemPosition)*level;r+=readSample(stemSetB->audio[static_cast<size_t>(st)],1,stemPosition)*level;}}
+             for(int st=0;st<4;++st){const float level=stemLevelB[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetB->audio[static_cast<size_t>(st)],0,stemPosition,loopB.load(std::memory_order_relaxed))*level;r+=readSample(stemSetB->audio[static_cast<size_t>(st)],1,stemPosition,loopB.load(std::memory_order_relaxed))*level;}}
              deckBufferB.setSample(0,i,l);deckBufferB.setSample(1,i,r);
             }else{
-             deckBufferB.setSample(0,i,trackB?readSample(trackB->audio,0,sampleB):0.0f);
-             deckBufferB.setSample(1,i,trackB?readSample(trackB->audio,trackB->audio.getNumChannels()>1?1:0,sampleB):0.0f);
+             deckBufferB.setSample(0,i,trackB?readSample(trackB->audio,0,sampleB,loopB.load(std::memory_order_relaxed)):0.0f);
+             deckBufferB.setSample(1,i,trackB?readSample(trackB->audio,trackB->audio.getNumChannels()>1?1:0,sampleB,loopB.load(std::memory_order_relaxed)):0.0f);
             }
         }
         shifterA.process(deckBufferA, chunk);
@@ -730,6 +736,7 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
  const double detected=bpmResult.valid()?bpmResult.bpm:120.0;
  (i==0?detectedBpmA:detectedBpmB).store(detected);
  (i==0?bpmA:bpmB).store(detected);
+ (i==0?bpmOffsetA:bpmOffsetB).store(0.0);
  (i==0?seekA:seekB).store(0.0);
  e.clear();return true;
 }
@@ -753,32 +760,35 @@ float HuntericeRecordsM1AudioProcessor::getPitchShift(int deck)const{return deck
 void HuntericeRecordsM1AudioProcessor::adjustBpm(int i,double d){if(i<0||i>1||!std::isfinite(d))return;setBpm(i,getBpm(i)+d);}
 void HuntericeRecordsM1AudioProcessor::setBpm(int i,double v){
  if(i<0||i>1||!std::isfinite(v))return;
- auto& target=i==0?bpmA:bpmB;
- auto& offset=i==0?seekA:seekB;
- // Snapshot the host clock once: loading it twice can straddle an audio
- // block update and introduce a position jump while changing BPM.
  const double anchorTime=hostTime.load(std::memory_order_relaxed);
  const double oldRatio=getPlaybackRatio(i);
- const double sourcePosition=anchorTime*oldRatio+offset.load(std::memory_order_relaxed);
- target.store(juce::jlimit(60.0,200.0,v));
+ auto& seekOffset=i==0?seekA:seekB;
+ const double sourcePosition=anchorTime*oldRatio+seekOffset.load(std::memory_order_relaxed);
+ const double bounded=juce::jlimit(20.0,400.0,v);
+ if(hostBpmAvailable.load(std::memory_order_acquire)){
+  const double host=hostBpm.load(std::memory_order_relaxed);
+  (i==0?bpmOffsetA:bpmOffsetB).store(bounded-host,std::memory_order_relaxed);
+ }else (i==0?bpmA:bpmB).store(bounded,std::memory_order_relaxed);
  const double newRatio=getPlaybackRatio(i);
- offset.store(m1::scratch::seekOffsetForPosition(sourcePosition,anchorTime,newRatio),
-              std::memory_order_relaxed);
+ seekOffset.store(m1::scratch::seekOffsetForPosition(sourcePosition,anchorTime,newRatio),std::memory_order_relaxed);
 }
 double HuntericeRecordsM1AudioProcessor::getBpm(int i)const{
  if(i<0||i>1)return 120.0;
- return hostBpmAvailable.load(std::memory_order_acquire)
-     ?hostBpm.load(std::memory_order_relaxed):(i==0?bpmA:bpmB).load();
+ if(hostBpmAvailable.load(std::memory_order_acquire)){
+  const double host=hostBpm.load(std::memory_order_relaxed);
+  return juce::jlimit(20.0,400.0,host+(i==0?bpmOffsetA:bpmOffsetB).load(std::memory_order_relaxed));
+ }
+ return (i==0?bpmA:bpmB).load(std::memory_order_relaxed);
 }
 double HuntericeRecordsM1AudioProcessor::getDetectedBpm(int i)const{return i<0||i>1?120.0:(i==0?detectedBpmA:detectedBpmB).load();}
 bool HuntericeRecordsM1AudioProcessor::isHostBpmAvailable()const noexcept{return hostBpmAvailable.load(std::memory_order_acquire);}
 double HuntericeRecordsM1AudioProcessor::getPlaybackRatio(int i)const noexcept{
  if(i<0||i>1)return 1.0;
  const double detected=juce::jmax(1.0,getDetectedBpm(i));
- const double target=hostBpmAvailable.load(std::memory_order_acquire)
-     ?hostBpm.load(std::memory_order_relaxed):(i==0?bpmA.load():bpmB.load());
- return juce::jlimit(0.25,4.0,target/detected);
+ return juce::jlimit(0.25,4.0,getBpm(i)/detected);
 }
+void HuntericeRecordsM1AudioProcessor::setLoopEnabled(int i,bool enabled) noexcept{if(i==0)loopA.store(enabled,std::memory_order_release);else if(i==1)loopB.store(enabled,std::memory_order_release);}
+bool HuntericeRecordsM1AudioProcessor::isLoopEnabled(int i)const noexcept{return i==0?loopA.load(std::memory_order_acquire):(i==1?loopB.load(std::memory_order_acquire):false);}
 void HuntericeRecordsM1AudioProcessor::seek(int i,double s){
  if(i<0||i>1||!std::isfinite(s))return;
  const double ratio=getPlaybackRatio(i);
@@ -792,7 +802,8 @@ double HuntericeRecordsM1AudioProcessor::position(int i)const{
  const double d=t->audio.getNumSamples()/t->rate;
  if((i==0?scratchActiveA:scratchActiveB).load(std::memory_order_relaxed))
   return juce::jlimit(0.0,d,(i==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed));
- return std::fmod(juce::jmax(0.0,hostTime.load()*getPlaybackRatio(i)+(i==0?seekA:seekB).load()),d);
+ const double raw=juce::jmax(0.0,hostTime.load()*getPlaybackRatio(i)+(i==0?seekA:seekB).load());
+ return isLoopEnabled(i)?std::fmod(raw,d):juce::jlimit(0.0,d,raw);
 }
 void HuntericeRecordsM1AudioProcessor::beginScratch(int i,double seconds){
  if(i<0||i>1)return;
@@ -844,7 +855,8 @@ void HuntericeRecordsM1AudioProcessor::getStateInformation(juce::MemoryBlock&d){
  s.setProperty("aPath",x?x->path:juce::String(),nullptr);s.setProperty("bPath",y?y->path:juce::String(),nullptr);
  auto sa=getStemSet(0),sb=getStemSet(1);
  s.setProperty("aStemPath",sa?sa->directory:juce::String(),nullptr);s.setProperty("bStemPath",sb?sb->directory:juce::String(),nullptr);
- s.setProperty("aBpm",bpmA.load(),nullptr);s.setProperty("bBpm",bpmB.load(),nullptr);
+ s.setProperty("aBpm",getBpm(0),nullptr);s.setProperty("bBpm",getBpm(1),nullptr);
+ s.setProperty("aLoop",loopA.load(),nullptr);s.setProperty("bLoop",loopB.load(),nullptr);
  s.setProperty("editorWidth",editorWidth.load(),nullptr);s.setProperty("editorHeight",editorHeight.load(),nullptr);
  if(auto xml=s.createXml())copyXmlToBinary(*xml,d);
 }
@@ -874,9 +886,10 @@ void HuntericeRecordsM1AudioProcessor::setStateInformation(const void*d,int n){
  auto ap=s.getProperty("aPath").toString(),bp=s.getProperty("bPath").toString();
  auto asp=s.getProperty("aStemPath").toString(),bsp=s.getProperty("bStemPath").toString();
  const double av=s.getProperty("aBpm",120.0),bv=s.getProperty("bBpm",120.0);
+ const bool al=s.getProperty("aLoop",true),bl=s.getProperty("bLoop",true);
  setEditorSize(static_cast<int>(s.getProperty("editorWidth",1032)),static_cast<int>(s.getProperty("editorHeight",576)));
- for(auto*k:{"aPath","bPath","aStemPath","bStemPath","aBpm","bBpm","editorWidth","editorHeight"})s.removeProperty(k,nullptr);
- parameters.replaceState(s);bpmA.store(av);bpmB.store(bv);
+ for(auto*k:{"aPath","bPath","aStemPath","bStemPath","aBpm","bBpm","aLoop","bLoop","editorWidth","editorHeight"})s.removeProperty(k,nullptr);
+ parameters.replaceState(s);bpmA.store(av);bpmB.store(bv);loopA.store(al);loopB.store(bl);bpmOffsetA.store(0.0);bpmOffsetB.store(0.0);
  restorePath(0,ap,av,asp);restorePath(1,bp,bv,bsp);
 }
 juce::AudioProcessorEditor* HuntericeRecordsM1AudioProcessor::createEditor(){return new HuntericeRecordsM1AudioProcessorEditor(*this);}

@@ -193,6 +193,7 @@ private:
  M1ButtonLookAndFeel buttonLookAndFeel;
  AnimatedImageButton dButtonA,dButtonB,downA,upA,downB,upB,mkA,mkB;
  AnimatedImageButton du;
+ juce::ToggleButton loopA{"LOOP A"},loopB{"LOOP B"};
  BpmDisplay bpmA,bpmB;
  juce::Label status;
  RackPanel dPanel,stemPanel;

@@ -55,13 +55,20 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  dButtonA.setTooltip("Open Deck A processing rack");dButtonB.setTooltip("Open Deck B processing rack");
  du.setImages(false,true,true,duArt,1,juce::Colours::transparentBlack,duArt,.9f,juce::Colours::transparentBlack,duArt,.8f,juce::Colours::transparentBlack);
  // Render the supplied DU artwork directly; do not paint a substitute chrome button.\n du.setDUChrome(false);addAndMakeVisible(du);
+ for(auto*loop:std::array<juce::ToggleButton*,2>{&loopA,&loopB}){
+  addAndMakeVisible(loop);loop->setColour(juce::ToggleButton::textColourId,juce::Colours::white);
+ }
+ loopA.setToggleState(proc.isLoopEnabled(0),juce::dontSendNotification);
+ loopB.setToggleState(proc.isLoopEnabled(1),juce::dontSendNotification);
+ loopA.onClick=[this]{proc.setLoopEnabled(0,loopA.getToggleState());};
+ loopB.onClick=[this]{proc.setLoopEnabled(1,loopB.getToggleState());};
  for(auto*l:std::array<juce::Label*,3>{&bpmA,&bpmB,&status}){
   l->setJustificationType(juce::Justification::centred);l->setColour(juce::Label::textColourId,juce::Colours::white);addAndMakeVisible(l);
  }
  for(int deck=0;deck<2;++deck){
   auto*screen=deck==0?&bpmA:&bpmB;
   screen->setEditable(true,false,false);
-  screen->setTooltip("Detected tempo is analysed on import. Click to set target BPM (60–200); arrows adjust by 0.1 BPM.");
+  screen->setTooltip("Target BPM follows DAW tempo by default. Type a target BPM here; arrows adjust by 1 BPM while retaining the DAW tempo offset.");
   screen->onEditorHide=[this,deck,screen]{
    auto t=screen->getText().trim().replace(",",".");
    const auto numericBody=(t.startsWithChar('+')||t.startsWithChar('-'))?t.substring(1):t;
@@ -128,8 +135,8 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  waveA.setOnEmptyClick([this]{choose(0);});waveB.setOnEmptyClick([this]{choose(1);});
  waveA.setOnFileDrop([this](const juce::File&f){loadDroppedFile(0,f);});
  waveB.setOnFileDrop([this](const juce::File&f){loadDroppedFile(1,f);});
- downA.onClick=[this]{proc.adjustBpm(0,-.1);};upA.onClick=[this]{proc.adjustBpm(0,.1);};
- downB.onClick=[this]{proc.adjustBpm(1,-.1);};upB.onClick=[this]{proc.adjustBpm(1,.1);};
+ downA.onClick=[this]{proc.adjustBpm(0,-1.0);};upA.onClick=[this]{proc.adjustBpm(0,1.0);};
+ downB.onClick=[this]{proc.adjustBpm(1,-1.0);};upB.onClick=[this]{proc.adjustBpm(1,1.0);};
  mkA.setTooltip("Analyse both decks and match Deck A pitch to Deck B key");
  mkB.setTooltip("Analyse both decks and match Deck B pitch to Deck A key");
  mkA.onClick=[this]{
@@ -388,6 +395,7 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
  };
  b(color,374,83,126,126);b(scratch,870,83,126,126);
  b(waveA,190,286,465,171);b(waveB,720,286,465,171);
+ b(loopA,280,468,86,38);b(loopB,1010,468,86,38);
  b(dButtonA,185,525,72,64);b(bpmA,267,530,76,52);b(downA,350,528,42,58);b(upA,398,528,42,58);b(mkA,448,525,70,64);
  b(dButtonB,842,525,72,64);b(bpmB,924,530,76,52);b(downB,1007,528,42,58);b(upB,1055,528,42,58);b(mkB,1105,525,70,64);
  b(mixA,188,610,96,96);b(panA,392,610,96,96);b(mixB,837,610,96,96);b(panB,1043,610,96,96);
@@ -571,9 +579,9 @@ void HuntericeRecordsM1AudioProcessorEditor::timerCallback(){
  if(!bpmA.isBeingEdited())bpmA.setText(juce::String(proc.getBpm(0),1),juce::dontSendNotification);
  if(!bpmB.isBeingEdited())bpmB.setText(juce::String(proc.getBpm(1),1),juce::dontSendNotification);
  const bool dawSync=proc.isHostBpmAvailable();
- bpmA.setEditable(!dawSync,false,false);bpmB.setEditable(!dawSync,false,false);
- downA.setEnabled(!dawSync);upA.setEnabled(!dawSync);downB.setEnabled(!dawSync);upB.setEnabled(!dawSync);
- const auto syncLabel=dawSync?"DAW SYNC":"INTERNAL BPM";
+ bpmA.setEditable(true,false,false);bpmB.setEditable(true,false,false);
+ downA.setEnabled(true);upA.setEnabled(true);downB.setEnabled(true);upB.setEnabled(true);
+ const auto syncLabel=dawSync?"DAW SYNC + USER OFFSET":"INTERNAL BPM";
  bpmA.setTooltip(juce::String(syncLabel)+" | Detected: "+juce::String(proc.getDetectedBpm(0),1)+" BPM | Active: "+juce::String(proc.getBpm(0),1)+" BPM");
  bpmB.setTooltip(juce::String(syncLabel)+" | Detected: "+juce::String(proc.getDetectedBpm(1),1)+" BPM | Active: "+juce::String(proc.getBpm(1),1)+" BPM");
  const auto* autoParam=proc.parameters.getRawParameterValue(selectedDeck==0?"dAutoA":"dAutoB");
