@@ -7,7 +7,8 @@ This stage deliberately uses a flat 2D interface. No new chassis, perspective ar
 - Deck B waveform: violet.
 - Both waveform panels use a dark display area, restrained grid, and a thin neutral frame.
 - Main Color and Scratch dials are larger than the four Mix/Pan dials.
-- Knobs and buttons are drawn as flat 2D controls for this stage. The supplied metallic knob/button images are reference material for a later artwork pass, not rendered as 3D in this stage.
+- The six main dial controls render their supplied metallic PNG artwork. A live value arc and marker are drawn independently over each image; the artwork itself stays stationary so surface details do not rotate. If a dial image is unavailable, the control retains a flat fallback drawing. This is a 2D artwork integration, not a claim of modeled 3D geometry.
+- D and BPM controls, arrows, and MK controls remain functional JUCE controls with the current button styling; their supplied visual references are not yet integrated as image assets. The DU button artwork is already integrated.
 - The supplied black-metal front chassis with wooden side panels is the only accepted chassis source for this branch. CI converts `Assets/Chassis/M1_chassis_front.webp` to the compact `Assets/Case.jpg` BinaryData image before building. The legacy archive chassis is not used as a fallback; a missing new chassis fails asset preparation rather than silently mixing enclosure designs.
 
 ## Uploaded reference material
@@ -23,7 +24,7 @@ The conversation supplied:
 - Polish_20261216_160113354.png — smaller dial reference.
 - Polish_20261216_160202648.png — DU button reference.
 
-The knob and button images are documented as design references and are not yet integrated into the compiled BinaryData resources. The front chassis is integrated through the asset-preparation step and compiled as `Case.jpg`.
+The six dial images and DU button are prepared by the asset pipeline and compiled into JUCE BinaryData. The dial renderer now displays each supplied dial image with a live value indicator. Other button/display reference images remain documented references pending their own integration pass. The front chassis is integrated through the asset-preparation step and compiled as `Case.jpg`.
 
 ## Waveform interaction
 - Left-click on a loaded waveform seeks; dragging near the playhead performs scratch interaction.
