@@ -435,20 +435,9 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     auto* hostPlayHead = getPlayHead();
     const auto position = hostPlayHead != nullptr ? hostPlayHead->getPosition()
                                                : juce::Optional<juce::AudioPlayHead::PositionInfo>{};
-    // DAW tempo is the master clock when the host supplies a valid BPM.
-    // Keep this lock-free: processBlock must never call UI or allocate.
-    if (position) {
-        const auto reportedBpm = position->getBpm();
-        if (reportedBpm.hasValue() && std::isfinite(*reportedBpm)
-            && *reportedBpm >= 20.0 && *reportedBpm <= 400.0) {
-            hostBpm.store(juce::jlimit(20.0, 400.0, *reportedBpm), std::memory_order_relaxed);
-            hostBpmAvailable.store(true, std::memory_order_release);
-        } else {
-            hostBpmAvailable.store(false, std::memory_order_release);
-        }
-    } else {
-        hostBpmAvailable.store(false, std::memory_order_release);
-    }
+    // M-1 owns its BPM clock. The DAW supplies transport position only;
+    // host tempo must not alter deck playback or scratch sensitivity.
+    hostBpmAvailable.store(false, std::memory_order_release);
     if (!position || !position->getIsPlaying()) {
         // Clear delay-line history once when transport stops. This prevents
         // stale pre-stop audio from leaking into the next playback start.
@@ -765,19 +754,12 @@ void HuntericeRecordsM1AudioProcessor::setBpm(int i,double v){
  auto& seekOffset=i==0?seekA:seekB;
  const double sourcePosition=anchorTime*oldRatio+seekOffset.load(std::memory_order_relaxed);
  const double bounded=juce::jlimit(20.0,400.0,v);
- if(hostBpmAvailable.load(std::memory_order_acquire)){
-  const double host=hostBpm.load(std::memory_order_relaxed);
-  (i==0?bpmOffsetA:bpmOffsetB).store(bounded-host,std::memory_order_relaxed);
- }else (i==0?bpmA:bpmB).store(bounded,std::memory_order_relaxed);
+ (i==0?bpmA:bpmB).store(bounded,std::memory_order_relaxed);
  const double newRatio=getPlaybackRatio(i);
  seekOffset.store(m1::scratch::seekOffsetForPosition(sourcePosition,anchorTime,newRatio),std::memory_order_relaxed);
 }
 double HuntericeRecordsM1AudioProcessor::getBpm(int i)const{
  if(i<0||i>1)return 120.0;
- if(hostBpmAvailable.load(std::memory_order_acquire)){
-  const double host=hostBpm.load(std::memory_order_relaxed);
-  return juce::jlimit(20.0,400.0,host+(i==0?bpmOffsetA:bpmOffsetB).load(std::memory_order_relaxed));
- }
  return (i==0?bpmA:bpmB).load(std::memory_order_relaxed);
 }
 double HuntericeRecordsM1AudioProcessor::getDetectedBpm(int i)const{return i<0||i>1?120.0:(i==0?detectedBpmA:detectedBpmB).load();}
