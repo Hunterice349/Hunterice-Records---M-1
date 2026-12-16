@@ -711,7 +711,7 @@ void HuntericeRecordsM1AudioProcessor::beginScratch(int i,double seconds){
  if(i<0||i>1)return;
  auto t=getTrack(i);if(!t||t->rate<=0.0)return;
  const double duration=static_cast<double>(t->audio.getNumSamples())/t->rate;
- const double pos=juce::jlimit(0.0,juce::jmax(0.0,duration-1.0/t->rate),seconds);
+ const double pos=m1::scratch::clampScratchPosition(seconds,duration,t->rate);
  (i==0?scratchPositionA:scratchPositionB).store(pos,std::memory_order_relaxed);
  (i==0?scratchVelocityA:scratchVelocityB).store(0.0,std::memory_order_relaxed);
  (i==0?scratchActiveA:scratchActiveB).store(true,std::memory_order_release);
@@ -720,11 +720,11 @@ void HuntericeRecordsM1AudioProcessor::updateScratch(int i,double seconds,double
  if(i<0||i>1)return;
  auto t=getTrack(i);if(!t||t->rate<=0.0)return;
  const double duration=static_cast<double>(t->audio.getNumSamples())/t->rate;
- const double pos=juce::jlimit(0.0,juce::jmax(0.0,duration-1.0/t->rate),seconds);
+ const double pos=m1::scratch::clampScratchPosition(seconds,duration,t->rate);
  const float amount=parameters.getRawParameterValue("scratch")->load();
  const double sensitivity=0.25+2.75*static_cast<double>(amount);
  (i==0?scratchPositionA:scratchPositionB).store(pos,std::memory_order_relaxed);
- (i==0?scratchVelocityA:scratchVelocityB).store(juce::jlimit(-6.0,6.0,velocity*sensitivity),std::memory_order_relaxed);
+ (i==0?scratchVelocityA:scratchVelocityB).store(m1::scratch::sanitizeScratchVelocity(velocity,sensitivity),std::memory_order_relaxed);
 }
 void HuntericeRecordsM1AudioProcessor::endScratch(int i){
  if(i<0||i>1)return;
