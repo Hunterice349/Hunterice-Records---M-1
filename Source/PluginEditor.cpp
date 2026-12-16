@@ -23,9 +23,12 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   waveA(p,0),waveB(p,1){
  const auto appData=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
      .getChildFile("Hunterice Records").getChildFile("M-1");
- duModelDirectory=appData.getChildFile("models");
- duOutputDirectory=juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
-     .getChildFile("Hunterice Records").getChildFile("M-1 Stems");
+ const auto savedModelDirectory=proc.parameters.state.getProperty("duModelDirectory").toString();
+ const auto savedOutputDirectory=proc.parameters.state.getProperty("duOutputDirectory").toString();
+ duModelDirectory=savedModelDirectory.isNotEmpty()?juce::File(savedModelDirectory):appData.getChildFile("models");
+ duOutputDirectory=savedOutputDirectory.isNotEmpty()?juce::File(savedOutputDirectory)
+     :juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
+         .getChildFile("Hunterice Records").getChildFile("M-1 Stems");
  const auto savedSize=proc.getEditorSize();
  setSize(savedSize.x,savedSize.y);setResizable(true,true);setResizeLimits(688,384,2064,1152);getConstrainer()->setFixedAspectRatio(W/H);
  panA.setRange(-1,1,.001);panB.setRange(-1,1,.001);
@@ -406,9 +409,11 @@ void HuntericeRecordsM1AudioProcessorEditor::chooseDUFolder(bool chooseModelFold
   if(!folder.isDirectory())return;
   if(chooseModelFolder){
    safe->duModelDirectory=folder;
+   safe->proc.parameters.state.setProperty("duModelDirectory",folder.getFullPathName(),nullptr);
    safe->statusText("DU model folder set: "+folder.getFullPathName());
   }else{
    safe->duOutputDirectory=folder;
+   safe->proc.parameters.state.setProperty("duOutputDirectory",folder.getFullPathName(),nullptr);
    safe->statusText("DU output folder set: "+folder.getFullPathName());
   }
  });
