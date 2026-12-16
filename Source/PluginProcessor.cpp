@@ -229,7 +229,7 @@ public:
   if(!processFinished){
    cleanup();finish(false,"DU process did not finish cleanly.");return jobHasFinished;
   }
-  const int exitCode=process.getExitCode();
+  const auto exitCode=process.getExitCode();
   const juce::String processOutput=logFile.existsAsFile()?logFile.loadFileAsString():juce::String();
   cleanup();
   if(exitCode!=0){
