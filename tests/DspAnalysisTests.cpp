@@ -217,8 +217,18 @@ void testPitchShifterFrequencyAccuracy() {
     constexpr double inputFrequency = 440.0;
     constexpr int sampleCount = static_cast<int>(sr * 3.0);
     constexpr int blockSize = 512;
-    const std::array<std::pair<float, double>, 2> shifts{{
-        {12.0f, 880.0}, {-12.0f, 220.0}
+    // Cover octave extremes and musical intervals between them. The
+    // shifter must track the requested ratio rather than only passing at
+    // octave settings where a faulty modulation rate can be less apparent.
+    const std::array<std::pair<float, double>, 8> shifts{{
+        {1.0f,  inputFrequency * std::pow(2.0,  1.0 / 12.0)},
+        {-1.0f, inputFrequency * std::pow(2.0, -1.0 / 12.0)},
+        {3.0f,  inputFrequency * std::pow(2.0,  3.0 / 12.0)},
+        {-3.0f, inputFrequency * std::pow(2.0, -3.0 / 12.0)},
+        {7.0f,  inputFrequency * std::pow(2.0,  7.0 / 12.0)},
+        {-7.0f, inputFrequency * std::pow(2.0, -7.0 / 12.0)},
+        {12.0f, 880.0},
+        {-12.0f, 220.0}
     }};
 
     for (const auto& test : shifts) {
