@@ -483,8 +483,6 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
      stemLevelA[static_cast<size_t>(st)].setTargetValue((!stemMuteA[st]&&(!anySoloA||stemSoloA[st]))?stemGainA[st]:0.0f);
      stemLevelB[static_cast<size_t>(st)].setTargetValue((!stemMuteB[st]&&(!anySoloB||stemSoloB[st]))?stemGainB[st]:0.0f);
     }
-    shifterA.setSemitones(pitchShiftA.load());
-    shifterB.setSemitones(pitchShiftB.load());
     const auto loadCached=[](const RawParameter* value,float fallback) noexcept {
         return value!=nullptr?value->load(std::memory_order_relaxed):fallback;
     };
