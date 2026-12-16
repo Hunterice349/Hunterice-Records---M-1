@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -120,6 +121,24 @@ def validate_model_dir(model_dir: Path) -> Path:
     if checkpoint.stat().st_size < 1024 * 1024:
         raise SeparationError("The htdemucs checkpoint appears incomplete or invalid.")
     return checkpoint
+
+
+def validate_runtime_dependencies() -> None:
+    """Fail early with actionable diagnostics when the local DU runtime is incomplete."""
+    missing = []
+    for module in ("torch", "torchaudio", "demucs"):
+        try:
+            available = importlib.util.find_spec(module) is not None
+        except (ImportError, ValueError):
+            available = False
+        if not available:
+            missing.append(module)
+    if missing:
+        raise SeparationError(
+            "The selected Python environment is missing required package(s): "
+            + ", ".join(missing)
+            + ". Install them into this same Python environment; M-1 will not download packages or model weights."
+        )
 
 
 def validate_stem_set(stem_dir: Path, expected_duration_seconds: float | None = None) -> dict:
@@ -263,6 +282,8 @@ def main() -> int:
                         help="Optional marker file used to cancel Demucs and its child processes")
     args = parser.parse_args()
     try:
+        validate_model_dir(args.model_dir)
+        validate_runtime_dependencies()
         manifest = run_separation(args.input, args.output, args.model_dir, args.python,
                                   args.cancel_file)
     except SeparationCancelled as exc:
