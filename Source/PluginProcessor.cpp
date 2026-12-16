@@ -50,6 +50,14 @@ public:
    if(shouldExit()){error="Stem import cancelled.";break;}
    if(!stereo)buffer.copyFrom(1,0,buffer,0,0,set->samples);
   }
+  // A stem set must match the source deck timeline, not only match itself.
+  // Demucs may resample, so compare durations rather than sample rates.
+  if(error.isEmpty()&&expectedSource&&set->rate>0.0){
+   const double sourceDuration=static_cast<double>(expectedSource->audio.getNumSamples())/expectedSource->rate;
+   const double stemDuration=static_cast<double>(set->samples)/set->rate;
+   if(std::abs(stemDuration-sourceDuration)>0.1)
+    error="Stem duration does not match the selected deck source (difference exceeds 100 ms).";
+  }
   const auto currentTrack=owner.getTrack(index);
   if(error.isEmpty()&&(!currentTrack||currentTrack!=expectedSource))
    error="The deck source changed while stems were loading; the stale stem set was discarded.";
