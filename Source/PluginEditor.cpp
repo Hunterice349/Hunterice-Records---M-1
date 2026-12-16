@@ -152,21 +152,46 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
  if(bounds.isEmpty())return;
  const float diameter=juce::jmin(bounds.getWidth(),bounds.getHeight());
  auto face=juce::Rectangle<float>(diameter,diameter).withCentre(bounds.getCentre());
- // Flat 2D control artwork: no bevel, perspective, metallic texture or 3D shadow.
- g.setColour(juce::Colour(0xff171d24));g.fillEllipse(face);
- g.setColour(juce::Colour(0xff697783));g.drawEllipse(face.reduced(1.0f),1.2f);
- auto inner=face.reduced(diameter*0.12f);
- g.setColour(juce::Colour(0xffaeb8c1));g.fillEllipse(inner);
- g.setColour(juce::Colour(0xff59636c));g.drawEllipse(inner,1.0f);
  const float value=juce::jlimit(0.0f,1.0f,static_cast<float>(
      (getValue()-getMinimum())/juce::jmax(0.0001,getMaximum()-getMinimum())));
- const float angle=juce::jmap(value,-2.35619449f,2.35619449f);
+ const float startAngle=-2.35619449f;
+ const float angle=juce::jmap(value,startAngle,2.35619449f);
  const auto centre=face.getCentre();
- const float radius=diameter*0.34f;
- juce::Path pointer;
- pointer.addRoundedRectangle(-1.7f,-radius,3.4f,radius*0.62f,1.5f);
- g.setColour(juce::Colour(0xff202830));
- g.fillPath(pointer,juce::AffineTransform::rotation(angle).translated(centre.x,centre.y));
+
+ // Use the supplied metallic dial artwork. Keep the image itself stationary:
+ // the value indicator moves independently, so labels and surface details do
+ // not rotate with the control.
+ if(image.isValid()){
+  const float imageSize=diameter*0.94f;
+  auto imageBounds=juce::Rectangle<float>(imageSize,imageSize).withCentre(centre);
+  g.drawImageWithin(image,imageBounds.getX(),imageBounds.getY(),
+                    imageBounds.getWidth(),imageBounds.getHeight(),
+                    juce::RectanglePlacement::centred);
+ }else{
+  // Safe visual fallback for a missing or invalid artwork resource.
+  g.setColour(juce::Colour(0xff171d24));g.fillEllipse(face);
+  g.setColour(juce::Colour(0xff697783));g.drawEllipse(face.reduced(1.0f),1.2f);
+  auto inner=face.reduced(diameter*0.12f);
+  g.setColour(juce::Colour(0xffaeb8c1));g.fillEllipse(inner);
+  g.setColour(juce::Colour(0xff59636c));g.drawEllipse(inner,1.0f);
+ }
+
+ // A restrained value arc and marker remain legible over all six supplied
+ // dial skins without changing the slider's parameter mapping or hit area.
+ juce::Path valueArc;
+ valueArc.addCentredArc(centre.x,centre.y,diameter*0.475f,diameter*0.475f,
+                        0.0f,startAngle,angle,true);
+ g.setColour(juce::Colour(0xff68d8f5).withAlpha(0.92f));
+ g.strokePath(valueArc,juce::PathStrokeType(2.2f,juce::PathStrokeType::curved,
+                                             juce::PathStrokeType::rounded));
+ const float innerRadius=diameter*0.405f,outerRadius=diameter*0.475f;
+ juce::Path marker;
+ marker.startNewSubPath(centre.x+std::cos(angle)*innerRadius,
+                        centre.y+std::sin(angle)*innerRadius);
+ marker.lineTo(centre.x+std::cos(angle)*outerRadius,
+               centre.y+std::sin(angle)*outerRadius);
+ g.strokePath(marker,juce::PathStrokeType(2.8f,juce::PathStrokeType::curved,
+                                           juce::PathStrokeType::rounded));
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::MouseEvent&){
