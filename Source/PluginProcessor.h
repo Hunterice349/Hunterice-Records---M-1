@@ -37,6 +37,7 @@ public:
  void setEditorSize(int width,int height) noexcept; juce::Point<int> getEditorSize() const noexcept;
  void matchKeyAsync(int,std::function<void(bool,juce::String)> = {});
  void separateTrackAsync(int,const juce::File&,const juce::File&,std::function<void(bool,juce::String)> = {});
+ void cancelSeparation() noexcept;
  juce::String getDetectedKey(int) const;
  float getPitchShift(int) const;
  static juce::AudioProcessorValueTreeState::ParameterLayout makeParameters();
