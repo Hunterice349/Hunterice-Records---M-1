@@ -24,7 +24,7 @@ The conversation supplied:
 - Polish_20261216_160113354.png — smaller dial reference.
 - Polish_20261216_160202648.png — DU button reference.
 
-The six dial images and DU button are prepared by the asset pipeline and compiled into JUCE BinaryData. The dial renderer now displays each supplied dial image with a live value indicator. Other button/display reference images remain documented references pending their own integration pass. The front chassis is integrated through the asset-preparation step and compiled as `Case.jpg`.
+The six dial images, DU button, D buttons, MK buttons, left/right BPM arrows, BPM screen, and both deck display images are prepared by the asset pipeline and compiled into JUCE BinaryData. The six dial renderers display supplied artwork with live value indicators; the image buttons preserve their original callbacks; BPM labels remain editable and retain tempo updates; waveform skins remain behind live waveform rendering and the visual-only clear/restore interaction. Missing image resources retain safe fallbacks. These are 2D artwork integrations, not modeled 3D controls. The front chassis is integrated through the asset-preparation step and compiled as `Case.jpg`.
 
 ## Waveform interaction
 - Left-click on a loaded waveform seeks; dragging near the playhead performs scratch interaction.
