@@ -41,3 +41,14 @@ add actual connector/control cut-outs and joinery, create reviewed renders, and 
 ## Exit criteria
 Do not call the interface full 3D until mesh-derived assets have been rendered, optimized,
 integrated and verified in target DAWs. The current OBJ remains a blockout and is not that milestone.
+
+
+## Stage 2 — rotary and push-button source geometry
+A reproducible generator now creates six distinct rotary control assemblies and nine
+push-button assemblies in `Assets/Models/controls/M1_controls.obj`. Rotary parts include
+knurled side walls, machined lower rims, inset caps, pointer inserts and centre medallions.
+Push buttons include plungers, bezels and caps for both D, both MK, four BPM arrows and DU.
+This is source geometry arranged as a review/export asset sheet; it is not yet a rendered
+sprite atlas and has not replaced the JUCE controls. Runtime bindings and parameter IDs
+remain unchanged. Next in this stage: author/validate switch and display assemblies, render
+approved meshes to optimized transparent atlases, and integrate with the existing fallback.

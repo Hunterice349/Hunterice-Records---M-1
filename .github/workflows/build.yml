@@ -29,7 +29,8 @@ jobs:
         run: |
           python tools/3d/generate_m1_chassis.py
           python tools/3d/generate_m1_panel_hardware.py
-          python tools/3d/validate_obj.py Assets/Models/chassis/M1_chassis_blockout.obj Assets/Models/panel/M1_panel_hardware.obj
+          python tools/3d/generate_m1_controls.py
+          python tools/3d/validate_obj.py Assets/Models/chassis/M1_chassis_blockout.obj Assets/Models/panel/M1_panel_hardware.obj Assets/Models/controls/M1_controls.obj
       - name: Restore supplied artwork archive from main
         run: |
           git fetch origin main --depth=1
