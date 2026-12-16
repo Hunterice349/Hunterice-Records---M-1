@@ -645,6 +645,13 @@ std::uint64_t HuntericeRecordsM1AudioProcessor::getTrackRevision(int i)const noe
 }
 void HuntericeRecordsM1AudioProcessor::clearTrack(int i){
  if(i<0||i>1)return;
+ const int otherDeck=1-i;
+ const double anchorTime=hostTime.load(std::memory_order_relaxed);
+ const bool otherScratching=(otherDeck==0?scratchActiveA:scratchActiveB).load(std::memory_order_relaxed);
+ const double otherPosition=otherScratching
+  ?(otherDeck==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed)
+  :juce::jmax(0.0,anchorTime*getPlaybackRatio(otherDeck)
+       +(otherDeck==0?seekA:seekB).load(std::memory_order_relaxed));
  trackRevision[static_cast<size_t>(i)].fetch_add(1,std::memory_order_acq_rel);
  auto old=i==0?std::atomic_exchange(&a,std::shared_ptr<Track>{})
               :std::atomic_exchange(&b,std::shared_ptr<Track>{});
@@ -663,6 +670,8 @@ void HuntericeRecordsM1AudioProcessor::clearTrack(int i){
  (i==0?deckRevisionA:deckRevisionB).fetch_add(1,std::memory_order_release);
  (i==0?keyA:keyB).store(-1);
  (i==0?pitchShiftA:pitchShiftB).store(0.0f);
+ (otherDeck==0?seekA:seekB).store(
+  m1::scratch::seekOffsetForPosition(otherPosition,anchorTime,getPlaybackRatio(otherDeck)),std::memory_order_relaxed);
 }
 std::shared_ptr<const HuntericeRecordsM1AudioProcessor::StemSet> HuntericeRecordsM1AudioProcessor::getStemSet(int i)const{return i==0?std::atomic_load(&stemsA):(i==1?std::atomic_load(&stemsB):nullptr);}
 void HuntericeRecordsM1AudioProcessor::installStemSet(int i,std::shared_ptr<const StemSet> set){
@@ -715,6 +724,13 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
  if(shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
  const auto bpmResult=m1::detectBpm(tr->audio,tr->rate);
  if(shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
+ const int otherDeck=1-i;
+ const double anchorTime=hostTime.load(std::memory_order_relaxed);
+ const bool otherScratching=(otherDeck==0?scratchActiveA:scratchActiveB).load(std::memory_order_relaxed);
+ const double otherPosition=otherScratching
+  ?(otherDeck==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed)
+  :juce::jmax(0.0,anchorTime*getPlaybackRatio(otherDeck)
+       +(otherDeck==0?seekA:seekB).load(std::memory_order_relaxed));
  auto old=i==0?std::atomic_exchange(&a,tr):std::atomic_exchange(&b,tr);
  auto oldStems=i==0?std::atomic_exchange(&stemsA,std::shared_ptr<const StemSet>{})
                    :std::atomic_exchange(&stemsB,std::shared_ptr<const StemSet>{});
@@ -727,6 +743,8 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
  (i==0?bpmA:bpmB).store(detected);
  (i==0?bpmOffsetA:bpmOffsetB).store(0.0);
  (i==0?seekA:seekB).store(0.0);
+ (otherDeck==0?seekA:seekB).store(
+  m1::scratch::seekOffsetForPosition(otherPosition,anchorTime,getPlaybackRatio(otherDeck)),std::memory_order_relaxed);
  e.clear();return true;
 }
 void HuntericeRecordsM1AudioProcessor::matchKeyAsync(int deck,std::function<void(bool,juce::String)> cb){
@@ -750,13 +768,16 @@ void HuntericeRecordsM1AudioProcessor::adjustBpm(int i,double d){if(i<0||i>1||!s
 void HuntericeRecordsM1AudioProcessor::setBpm(int i,double v){
  if(i<0||i>1||!std::isfinite(v))return;
  const double anchorTime=hostTime.load(std::memory_order_relaxed);
- const double oldRatio=getPlaybackRatio(i);
- auto& seekOffset=i==0?seekA:seekB;
- const double sourcePosition=anchorTime*oldRatio+seekOffset.load(std::memory_order_relaxed);
- const double bounded=juce::jlimit(20.0,400.0,v);
- (i==0?bpmA:bpmB).store(bounded,std::memory_order_relaxed);
- const double newRatio=getPlaybackRatio(i);
- seekOffset.store(m1::scratch::seekOffsetForPosition(sourcePosition,anchorTime,newRatio),std::memory_order_relaxed);
+ const auto currentPosition=[&](int deck){
+  const bool scratching=(deck==0?scratchActiveA:scratchActiveB).load(std::memory_order_relaxed);
+  if(scratching)return (deck==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed);
+  return juce::jmax(0.0,anchorTime*getPlaybackRatio(deck)
+       +(deck==0?seekA:seekB).load(std::memory_order_relaxed));
+ };
+ const double positionA=currentPosition(0),positionB=currentPosition(1);
+ (i==0?bpmA:bpmB).store(juce::jlimit(20.0,400.0,v),std::memory_order_relaxed);
+ seekA.store(m1::scratch::seekOffsetForPosition(positionA,anchorTime,getPlaybackRatio(0)),std::memory_order_relaxed);
+ seekB.store(m1::scratch::seekOffsetForPosition(positionB,anchorTime,getPlaybackRatio(1)),std::memory_order_relaxed);
 }
 double HuntericeRecordsM1AudioProcessor::getBpm(int i)const{
  if(i<0||i>1)return 120.0;
@@ -766,8 +787,13 @@ double HuntericeRecordsM1AudioProcessor::getDetectedBpm(int i)const{return i<0||
 bool HuntericeRecordsM1AudioProcessor::isHostBpmAvailable()const noexcept{return hostBpmAvailable.load(std::memory_order_acquire);}
 double HuntericeRecordsM1AudioProcessor::getPlaybackRatio(int i)const noexcept{
  if(i<0||i>1)return 1.0;
- const double detected=juce::jmax(1.0,getDetectedBpm(i));
- return juce::jlimit(0.25,4.0,getBpm(i)/detected);
+ const auto trackA=getTrack(0),trackB=getTrack(1);
+ const double durationA=trackA&&trackA->rate>0.0
+  ?static_cast<double>(trackA->audio.getNumSamples())/trackA->rate:0.0;
+ const double durationB=trackB&&trackB->rate>0.0
+  ?static_cast<double>(trackB->audio.getNumSamples())/trackB->rate:0.0;
+ return m1::alignedPlaybackRatio(i,durationA,getBpm(0),getDetectedBpm(0),
+                                  durationB,getBpm(1),getDetectedBpm(1));
 }
 void HuntericeRecordsM1AudioProcessor::setLoopEnabled(int i,bool enabled) noexcept{if(i==0)loopA.store(enabled,std::memory_order_release);else if(i==1)loopB.store(enabled,std::memory_order_release);}
 bool HuntericeRecordsM1AudioProcessor::isLoopEnabled(int i)const noexcept{return i==0?loopA.load(std::memory_order_acquire):(i==1?loopB.load(std::memory_order_acquire):false);}
