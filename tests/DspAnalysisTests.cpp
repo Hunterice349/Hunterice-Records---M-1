@@ -118,6 +118,15 @@ void testMatchKey() {
     auto dAudio = makeScale(dMajor, 8.0);
     const auto cKey = m1::detectKey(cAudio, sr);
     const auto dKey = m1::detectKey(dAudio, sr);
+
+    // Opposite-polarity stereo channels must not cancel during key analysis.
+    juce::AudioBuffer<float> antiPhaseStereo(2, cAudio.getNumSamples());
+    antiPhaseStereo.copyFrom(0, 0, cAudio, 0, 0, cAudio.getNumSamples());
+    antiPhaseStereo.copyFrom(1, 0, cAudio, 0, 0, cAudio.getNumSamples());
+    antiPhaseStereo.applyGain(1, 0, antiPhaseStereo.getNumSamples(), -1.0f);
+    const auto antiPhaseKey = m1::detectKey(antiPhaseStereo, sr);
+    check(antiPhaseKey.tonic == cKey.tonic && antiPhaseKey.minor == cKey.minor,
+          "Match Key remains correct for opposite-polarity stereo channels");
     std::cout << "INFO: key C signal=" << cKey.name() << " confidence=" << cKey.confidence << " chroma="; for (float v : cKey.chroma) std::cout << v << ","; std::cout << "\\n";
     std::cout << "INFO: key D signal=" << dKey.name() << " confidence=" << dKey.confidence << " chroma="; for (float v : dKey.chroma) std::cout << v << ","; std::cout << "\\n";
     check(cKey.tonic >= 0, "C-major scale produces a key estimate");
