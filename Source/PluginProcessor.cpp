@@ -127,10 +127,11 @@ public:
   }
 
   juce::WavAudioFormat wavFormat;
-  auto stream=std::make_unique<juce::FileOutputStream>(input);
-  if(!stream->openedOk()){
+  auto fileStream=std::make_unique<juce::FileOutputStream>(input);
+  if(!fileStream->openedOk()){
    cleanup();finish(false,"Could not create the temporary source WAV.");return jobHasFinished;
   }
+  std::unique_ptr<juce::OutputStream> stream(std::move(fileStream));
   auto writer=wavFormat.createWriterFor(
       stream,juce::AudioFormatWriterOptions{}
                  .withSampleRate(source->rate)
