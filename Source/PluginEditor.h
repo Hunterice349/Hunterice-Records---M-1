@@ -85,7 +85,7 @@ private:
   void setOnEmptyClick(std::function<void()> cb){onEmptyClick=std::move(cb);}
   void setOnFileDrop(std::function<void(const juce::File&)> cb){onFileDrop=std::move(cb);}
  private:
-  HuntericeRecordsM1AudioProcessor&proc;int index;bool dragHover=false,scrubbing=false;
+  HuntericeRecordsM1AudioProcessor&proc;int index;bool dragHover=false,scrubbing=false,displayCleared=false;
   double lastScrubSeconds=0.0,lastScrubTimeMs=0.0;
   std::function<void()>onEmptyClick;
   std::function<void(const juce::File&)>onFileDrop;
