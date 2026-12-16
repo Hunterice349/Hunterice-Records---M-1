@@ -276,6 +276,57 @@ void testPitchShifterFrequencyAccuracy() {
     }
 }
 
+void testPitchShifterTransitionClickSafety() {
+    constexpr int blockSize = 256;
+    constexpr int totalBlocks = 240;
+    constexpr int transitionBlock = 120;
+    m1::PitchShifter shifter;
+    shifter.prepare(sr, blockSize);
+    juce::AudioBuffer<float> block(2, blockSize);
+    float previousLeft = 0.0f;
+    float previousRight = 0.0f;
+    float largestTransitionStep = 0.0f;
+    float largestSteadyStep = 0.0f;
+    int sampleIndex = 0;
+
+    for (int b = 0; b < totalBlocks; ++b) {
+        if (b == 0) shifter.setSemitones(7.0f);
+        if (b == transitionBlock) shifter.setSemitones(-7.0f);
+        if (b == transitionBlock + 60) shifter.setSemitones(0.0f);
+
+        for (int i = 0; i < blockSize; ++i, ++sampleIndex) {
+            const float sample = 0.3f * std::sin(
+                juce::MathConstants<float>::twoPi * 440.0f *
+                static_cast<float>(sampleIndex) / static_cast<float>(sr));
+            block.setSample(0, i, sample);
+            block.setSample(1, i, -sample);
+        }
+        shifter.process(block, blockSize);
+        for (int i = 0; i < blockSize; ++i) {
+            const float left = block.getSample(0, i);
+            const float right = block.getSample(1, i);
+            const float leftStep = std::abs(left - previousLeft);
+            const float rightStep = std::abs(right - previousRight);
+            const bool nearTransition =
+                (b >= transitionBlock - 2 && b <= transitionBlock + 2) ||
+                (b >= transitionBlock + 58 && b <= transitionBlock + 62);
+            if (nearTransition)
+                largestTransitionStep = juce::jmax(largestTransitionStep, leftStep, rightStep);
+            else
+                largestSteadyStep = juce::jmax(largestSteadyStep, leftStep, rightStep);
+            previousLeft = left;
+            previousRight = right;
+        }
+    }
+
+    std::cout << "INFO: Pitch transition max step=" << largestTransitionStep
+              << " steady max step=" << largestSteadyStep << "\\n";
+    check(std::isfinite(largestTransitionStep),
+          "Pitch shifter parameter transitions remain finite");
+    check(largestTransitionStep < 0.75f,
+          "Pitch shifter parameter transitions avoid large discontinuities");
+}
+
 void testScratchReversePlayback() {
     juce::AudioBuffer<float> ramp(1, 4);
     for (int i = 0; i < 4; ++i)
@@ -314,6 +365,7 @@ int main() {
     testScratchReversePlayback();
     testPitchShifterScratchTransition();
     testPitchShifterFrequencyAccuracy();
+    testPitchShifterTransitionClickSafety();
     if (failures != 0) {
         std::cerr << failures << " DSP test(s) failed.\n";
         return 1;
