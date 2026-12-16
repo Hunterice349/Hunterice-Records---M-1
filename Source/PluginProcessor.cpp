@@ -149,13 +149,43 @@ public:
   }
   if(shouldExit()){cleanup();finish(false,"DU separation cancelled.");return jobHasFinished;}
 
+  // Resolve a usable Python 3 interpreter instead of assuming one command name.
+  // M1_PYTHON allows users with a custom/portable installation to override PATH.
+  std::vector<juce::StringArray> pythonCandidates;
+  const auto configuredPython=juce::SystemStats::getEnvironmentVariable("M1_PYTHON",{}).trim();
+  if(configuredPython.isNotEmpty()){
+   juce::StringArray configured;configured.add(configuredPython);
+   pythonCandidates.push_back(configured);
+  }
 #if JUCE_WINDOWS
-  const juce::String pythonExecutable="python";
+  juce::StringArray pyLauncher;pyLauncher.add("py");pyLauncher.add("-3");
+  pythonCandidates.push_back(pyLauncher);
+  juce::StringArray python;python.add("python");pythonCandidates.push_back(python);
+  juce::StringArray python3;python3.add("python3");pythonCandidates.push_back(python3);
 #else
-  const juce::String pythonExecutable="python3";
+  juce::StringArray python3;python3.add("python3");pythonCandidates.push_back(python3);
+  juce::StringArray python;python.add("python");pythonCandidates.push_back(python);
 #endif
+  juce::StringArray pythonCommand;
+  for(const auto& candidate:pythonCandidates){
+   auto probeArguments=candidate;
+   probeArguments.add("--version");
+   juce::ChildProcess probe;
+   if(!probe.start(probeArguments,0))continue;
+   if(probe.waitForProcessToFinish(3000)&&probe.getExitCode()==0){
+    pythonCommand=candidate;
+    break;
+   }
+   // The probe only runs --version; it is safe to stop if an unusual wrapper hangs.
+   probe.kill();
+  }
+  if(pythonCommand.isEmpty()){
+   cleanup();
+   finish(false,"Python 3 was not found. Install Python 3 and add it to PATH, or set M1_PYTHON to its executable path.");
+   return jobHasFinished;
+  }
   juce::StringArray arguments;
-  arguments.add(pythonExecutable);
+  for(const auto& part:pythonCommand)arguments.add(part);
   arguments.add(script.getFullPathName());
   arguments.add("--input");arguments.add(input.getFullPathName());
   arguments.add("--output");arguments.add(outputDir.getFullPathName());
