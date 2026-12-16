@@ -179,8 +179,9 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
  if(image.isValid()){
   const float imageSize=diameter*0.94f;
   auto imageBounds=juce::Rectangle<float>(imageSize,imageSize).withCentre(centre);
-  g.drawImageWithin(image,imageBounds.getX(),imageBounds.getY(),
-                    imageBounds.getWidth(),imageBounds.getHeight(),
+  const auto pixelBounds=imageBounds.getSmallestIntegerContainer();
+  g.drawImageWithin(image,pixelBounds.getX(),pixelBounds.getY(),
+                    pixelBounds.getWidth(),pixelBounds.getHeight(),
                     juce::RectanglePlacement::centred);
  }else{
   // Safe visual fallback for a missing or invalid artwork resource.
