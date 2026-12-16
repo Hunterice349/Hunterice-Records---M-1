@@ -98,7 +98,7 @@ private:
  };
  class Dial:public juce::Slider{
  public:
-  explicit Dial(juce::Image i,juce::Image atlas,int index):image(std::move(i)),meshAtlas(std::move(atlas)),atlasIndex(index){
+  explicit Dial(juce::Image i,juce::Image atlas):image(std::move(i)),meshAtlas(std::move(atlas)){
    setSliderStyle(RotaryHorizontalVerticalDrag);setTextBoxStyle(NoTextBox,false,0,0);setRange(0,1,.001);
    // Standard 270-degree rotary travel: minimum left, maximum right.
    setRotaryParameters(-1.5f*juce::MathConstants<float>::halfPi,
@@ -117,7 +117,6 @@ private:
   void mouseDoubleClick(const juce::MouseEvent&)override;
  private:
   juce::Image image,meshAtlas;
-  int atlasIndex=0;
   juce::Label valueEditor;
  };
  class BpmDisplay:public juce::Label{
