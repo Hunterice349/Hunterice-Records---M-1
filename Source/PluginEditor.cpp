@@ -12,7 +12,7 @@ constexpr float W=1376,H=768;
 
 HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(HuntericeRecordsM1AudioProcessor&p)
  :AudioProcessorEditor(&p),proc(p),
-  chassis(image(M1Assets::M1Chassis_webp,M1Assets::M1Chassis_webpSize)),
+  chassis(image(M1Assets::M1Chassis_jpg,M1Assets::M1Chassis_jpgSize)),
   duArt(image(M1Assets::ButtonDU_png,M1Assets::ButtonDU_pngSize)),
   dArt(image(M1Assets::ButtonD_png,M1Assets::ButtonD_pngSize)),
   mkArt(image(M1Assets::ButtonMK_png,M1Assets::ButtonMK_pngSize)),
