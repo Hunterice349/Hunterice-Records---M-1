@@ -141,37 +141,32 @@ void HuntericeRecordsM1AudioProcessorEditor::M1ButtonLookAndFeel::drawButtonBack
  const float pressOffset=2.0f*depth;
  g.setColour(juce::Colour(0xa9000000));g.fillRoundedRectangle(face.translated(0.0f,3.0f),7.0f);
  auto raised=face.translated(0.0f,pressOffset);
- const auto top=juce::Colour(0xff293944).interpolatedWith(juce::Colour(0xff101820),depth);
- const auto bottom=juce::Colour(0xff18252d).interpolatedWith(juce::Colour(0xff0a1117),depth);
- juce::ColourGradient gradient(top,0.0f,0.0f,bottom,0.0f,height,false);
- g.setGradientFill(gradient);g.fillRoundedRectangle(raised,7.0f);
- const auto outline=hovered?juce::Colour(0xff79dfff):juce::Colour(0xff536c79);
+ const auto faceColour=juce::Colour(0xff20262e).interpolatedWith(juce::Colour(0xff11161c),depth);
+ g.setColour(faceColour);g.fillRoundedRectangle(raised,5.0f);
+ const auto outline=hovered?juce::Colour(0xff79dfff):juce::Colour(0xff596571);
  g.setColour(outline);
- g.drawRoundedRectangle(raised.reduced(0.5f),7.0f,1.0f+0.5f*depth);
+ g.drawRoundedRectangle(raised.reduced(0.5f),5.0f,1.0f);
 }
 void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
- if(!image.isValid()||getWidth()<=0||getHeight()<=0)return;
-
- // Rotate the supplied knob artwork itself around its own centre. Unlike the
- // previous fixed pointer overlay, the complete control now follows the
- // parameter value, while the chassis and every neighbouring control remain
- // stationary. Uniform scaling preserves the original artwork proportions.
- const float iw=static_cast<float>(image.getWidth());
- const float ih=static_cast<float>(image.getHeight());
- const float scale=juce::jmin(static_cast<float>(getWidth())/iw,
-                              static_cast<float>(getHeight())/ih);
- const float cx=static_cast<float>(getWidth())*0.5f;
- const float cy=static_cast<float>(getHeight())*0.5f;
+ auto bounds=getLocalBounds().toFloat().reduced(3.0f);
+ if(bounds.isEmpty())return;
+ const float diameter=juce::jmin(bounds.getWidth(),bounds.getHeight());
+ auto face=juce::Rectangle<float>(diameter,diameter).withCentre(bounds.getCentre());
+ // Flat 2D control artwork: no bevel, perspective, metallic texture or 3D shadow.
+ g.setColour(juce::Colour(0xff171d24));g.fillEllipse(face);
+ g.setColour(juce::Colour(0xff697783));g.drawEllipse(face.reduced(1.0f),1.2f);
+ auto inner=face.reduced(diameter*0.12f);
+ g.setColour(juce::Colour(0xffaeb8c1));g.fillEllipse(inner);
+ g.setColour(juce::Colour(0xff59636c));g.drawEllipse(inner,1.0f);
  const float value=juce::jlimit(0.0f,1.0f,static_cast<float>(
      (getValue()-getMinimum())/juce::jmax(0.0001,getMaximum()-getMinimum())));
  const float angle=juce::jmap(value,-2.35619449f,2.35619449f);
- const float c=std::cos(angle),s=std::sin(angle);
- const float a=scale*c,b=-scale*s;
- const float d=scale*s,e=scale*c;
- const float tx=cx-a*iw*0.5f-b*ih*0.5f;
- const float ty=cy-d*iw*0.5f-e*ih*0.5f;
- const juce::AffineTransform rotationAndScale(a,b,tx,d,e,ty);
- g.drawImageTransformed(image,rotationAndScale,false);
+ const auto centre=face.getCentre();
+ const float radius=diameter*0.34f;
+ juce::Path pointer;
+ pointer.addRoundedRectangle(-1.7f,-radius,3.4f,radius*0.62f,1.5f);
+ g.setColour(juce::Colour(0xff202830));
+ g.fillPath(pointer,juce::AffineTransform::rotation(angle).translated(centre.x,centre.y));
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::MouseEvent&){
@@ -182,35 +177,46 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::
 
 void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
  auto r=getLocalBounds().toFloat();
- g.setColour(juce::Colour(0xff03060b).withAlpha(.3f));g.fillRect(r);
+ g.setColour(juce::Colour(0xff080d14));g.fillRoundedRectangle(r,5.0f);
+ g.setColour(juce::Colour(0xff34404c));g.drawRoundedRectangle(r.reduced(0.5f),5.0f,1.0f);
+ auto display=r.reduced(7.0f);
+ g.saveState();g.reduceClipRegion(display.toNearestInt());
+ g.setColour(juce::Colour(0xff111a25));g.fillRect(display);
+ g.setColour(juce::Colour(0xff24303c).withAlpha(0.55f));
+ for(int i=1;i<8;++i){const float x=display.getX()+display.getWidth()*i/8.0f;g.drawVerticalLine(juce::roundToInt(x),display.getY(),display.getBottom());}
+ for(int i=1;i<4;++i){const float y=display.getY()+display.getHeight()*i/4.0f;g.drawHorizontalLine(juce::roundToInt(y),display.getX(),display.getRight());}
  auto t=proc.getTrack(index);
- if(!t||t->peaks.empty()){
-  g.setColour(juce::Colours::silver);
-  g.drawFittedText(index==0?"LOAD TRACK A":"LOAD TRACK B",getLocalBounds(),juce::Justification::centred,1);
+ if(displayCleared){
+  g.setColour(juce::Colour(0xff8795a3).withAlpha(0.65f));
+  g.drawFittedText("DISPLAY CLEARED  ·  RIGHT-CLICK TO RESTORE",display.toNearestInt(),juce::Justification::centred,1);
+ }else if(!t||t->peaks.empty()){
+  g.setColour(juce::Colour(0xffaab7c4));
+  g.drawFittedText(index==0?"LOAD TRACK A":"LOAD TRACK B",display.toNearestInt(),juce::Justification::centred,1);
  }else{
   float h=index==0?.57f:.78f;
   h=std::fmod(h+proc.parameters.getRawParameterValue("color")->load()*.4f,1.0f);
-  g.setColour(juce::Colour::fromHSV(h,.9f,1,1));
-  const float cy=r.getCentreY(),hh=r.getHeight()*.43f;juce::Path p;
+  g.setColour(juce::Colour::fromHSV(h,.92f,1,1));
+  const float cy=display.getCentreY(),hh=display.getHeight()*.40f;juce::Path p;
   for(size_t i=0;i<t->peaks.size();++i){
-   const float x=r.getX()+r.getWidth()*static_cast<float>(i)/static_cast<float>(juce::jmax<size_t>(1,t->peaks.size()-1));
+   const float x=display.getX()+display.getWidth()*static_cast<float>(i)/static_cast<float>(juce::jmax<size_t>(1,t->peaks.size()-1));
    const float y=t->peaks[i]*hh;
    p.startNewSubPath(x,cy-y);p.lineTo(x,cy+y);
   }
-  g.strokePath(p,juce::PathStrokeType(1.2f));
+  g.strokePath(p,juce::PathStrokeType(1.5f));
   const double duration=static_cast<double>(t->audio.getNumSamples())/t->rate;
   if(duration>0.0){
    const float fraction=static_cast<float>(juce::jlimit(0.0,1.0,proc.position(index)/duration));
-   const float x=r.getX()+fraction*r.getWidth();
+   const float x=display.getX()+fraction*display.getWidth();
    g.setColour(juce::Colour(0xff58dfff).withAlpha(.22f));
-   g.fillRect(x-3.0f,r.getY()+2.0f,6.0f,r.getHeight()-4.0f);
+   g.fillRect(x-2.0f,display.getY()+2.0f,4.0f,display.getHeight()-4.0f);
    g.setColour(juce::Colour(0xffb9f4ff));
-   g.drawVerticalLine(juce::roundToInt(x),r.getY()+1.0f,r.getBottom()-1.0f);
-   juce::Path marker;marker.startNewSubPath(x-5.0f,r.getY()+1.0f);
-   marker.lineTo(x+5.0f,r.getY()+1.0f);marker.lineTo(x,r.getY()+9.0f);marker.closeSubPath();
+   g.drawVerticalLine(juce::roundToInt(x),display.getY()+1.0f,display.getBottom()-1.0f);
+   juce::Path marker;marker.startNewSubPath(x-5.0f,display.getY()+1.0f);
+   marker.lineTo(x+5.0f,display.getY()+1.0f);marker.lineTo(x,display.getY()+9.0f);marker.closeSubPath();
    g.fillPath(marker);
   }
  }
+ g.restoreState();
  if(dragHover){
   g.setColour(juce::Colour(0xff62d9ff).withAlpha(.16f));g.fillRoundedRectangle(r.reduced(2.0f),7.0f);
   g.setColour(juce::Colour(0xff8be7ff));g.drawRoundedRectangle(r.reduced(2.0f),7.0f,2.0f);
@@ -218,6 +224,11 @@ void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
  }
 }
 void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseDown(const juce::MouseEvent&e){
+ if(e.mods.isPopupMenu()){
+  displayCleared=!displayCleared;
+  repaint();
+  return;
+ }
  auto t=proc.getTrack(index);
  if(!t){if(onEmptyClick)onEmptyClick();return;}
  if(!e.mods.isLeftButtonDown()||getWidth()<=0)return;
@@ -226,9 +237,11 @@ void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseDown(const juce::MouseEv
  const double playhead=proc.position(index);
  const float playheadX=static_cast<float>(playhead/duration)*getWidth();
  if(std::abs(e.position.x-playheadX)<=14.0f){
+  displayCleared=false;
   scrubbing=true;lastScrubSeconds=playhead;lastScrubTimeMs=juce::Time::getMillisecondCounterHiRes();
   proc.beginScratch(index,playhead);
  }else{
+  displayCleared=false;
   proc.seek(index,target);
  }
  repaint();
@@ -282,11 +295,11 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
   c.setBounds(ox+juce::roundToInt(x*s),oy+juce::roundToInt(y*s),
               juce::jmax(1,juce::roundToInt(w*s)),juce::jmax(1,juce::roundToInt(h*s)));
  };
- b(color,379,88,116,116);b(scratch,875,88,116,116);
+ b(color,374,83,126,126);b(scratch,870,83,126,126);
  b(waveA,190,286,465,171);b(waveB,720,286,465,171);
  b(dButtonA,185,525,72,64);b(bpmA,267,530,76,52);b(downA,350,528,42,58);b(upA,398,528,42,58);b(mkA,448,525,70,64);
  b(dButtonB,842,525,72,64);b(bpmB,924,530,76,52);b(downB,1007,528,42,58);b(upB,1055,528,42,58);b(mkB,1105,525,70,64);
- b(mixA,193,615,86,86);b(panA,397,615,86,86);b(mixB,842,615,86,86);b(panB,1048,615,86,86);
+ b(mixA,188,610,96,96);b(panA,392,610,96,96);b(mixB,837,610,96,96);b(panB,1043,610,96,96);
  b(du,602,526,142,142);b(status,470,732,440,20);
  b(dPanel,430,155,516,420);b(stemPanel,438,190,500,360);
 
