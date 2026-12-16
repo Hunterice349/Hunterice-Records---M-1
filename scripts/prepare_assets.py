@@ -152,12 +152,17 @@ def main():
         root = Path(temporary)
         extract(archive, root)
 
-        # Prefer the user-supplied front chassis artwork committed in the
-        # repository. Convert WebP to the JPEG BinaryData resource expected by
-        # the editor; keep the archive lookup as a fallback for older checkouts.
+        # The new M-1 chassis is a distinct, required asset. Never silently
+        # substitute the legacy chassis from the artwork archive: that would
+        # mix old and new enclosure designs. Keep legacy artwork in the archive
+        # only for explicit future reuse, not as a build fallback.
         supplied_case = output / "Chassis" / "M1_chassis_front.webp"
-        case = supplied_case if supplied_case.is_file() else find_case(root)
-        save_rgb_case(case, output / "Case.jpg")
+        if not supplied_case.is_file():
+            raise FileNotFoundError(
+                "Required new M-1 chassis is missing: "
+                f"{supplied_case}. Legacy archive chassis will not be substituted."
+            )
+        save_rgb_case(supplied_case, output / "Case.jpg")
 
         for target, (filename, folder, width) in FILES.items():
             source = find_asset(root, filename, folder)
