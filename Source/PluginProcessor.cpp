@@ -699,6 +699,12 @@ void HuntericeRecordsM1AudioProcessor::separateTrackAsync(
  }
  duJobs.addJob(new M1DUJob(*this,deck,modelDirectory,outputDirectory,std::move(callback)),true);
 }
+
+void HuntericeRecordsM1AudioProcessor::cancelSeparation() noexcept {
+ // Request cooperative cancellation; the worker terminates the Python/Demucs
+ // process tree and removes its private temporary files before completing.
+ duJobs.removeAllJobs(true,0);
+}
 bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::String&e,
  const std::function<bool()>& shouldCancel){
  if(shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
