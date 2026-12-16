@@ -441,7 +441,7 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
         const auto reportedBpm = position->getBpm();
         if (reportedBpm.hasValue() && std::isfinite(*reportedBpm)
             && *reportedBpm >= 20.0 && *reportedBpm <= 400.0) {
-            hostBpm.store(juce::jlimit(60.0, 200.0, *reportedBpm), std::memory_order_relaxed);
+            hostBpm.store(juce::jlimit(20.0, 400.0, *reportedBpm), std::memory_order_relaxed);
             hostBpmAvailable.store(true, std::memory_order_release);
         } else {
             hostBpmAvailable.store(false, std::memory_order_release);
