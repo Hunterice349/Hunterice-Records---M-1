@@ -71,9 +71,20 @@ private:
   juce::Image image;
   juce::Label valueEditor;
  };
+ class BpmDisplay:public juce::Label{
+ public:
+  explicit BpmDisplay(juce::Image skin):image(std::move(skin)){
+   setColour(juce::Label::backgroundColourId,juce::Colours::transparentBlack);
+  }
+  void paint(juce::Graphics&g)override{
+   if(image.isValid())g.drawImageWithin(image,0,0,getWidth(),getHeight(),juce::RectanglePlacement::stretchToFit);
+   juce::Label::paint(g);
+  }
+ private: juce::Image image;
+ };
  class Wave:public juce::Component,public juce::FileDragAndDropTarget{
  public:
-  Wave(HuntericeRecordsM1AudioProcessor&p,int i):proc(p),index(i){}
+  Wave(HuntericeRecordsM1AudioProcessor&p,int i,juce::Image skin):proc(p),index(i),screenSkin(std::move(skin)){}
   void paint(juce::Graphics&)override;
   void mouseDown(const juce::MouseEvent&)override;
   void mouseDrag(const juce::MouseEvent&)override;
@@ -89,6 +100,7 @@ private:
   double lastScrubSeconds=0.0,lastScrubTimeMs=0.0;
   std::function<void()>onEmptyClick;
   std::function<void(const juce::File&)>onFileDrop;
+  juce::Image screenSkin;
  };
  class RackPanel:public juce::Component{
  public:void paint(juce::Graphics&)override;
@@ -107,7 +119,7 @@ private:
  void hideStemPanel();
 
  HuntericeRecordsM1AudioProcessor&proc;
- juce::Image chassis,duArt;
+ juce::Image chassis,duArt,dArt,mkArt,arrowLeftArt,arrowRightArt;
  Dial color,scratch,mixA,panA,mixB,panB;
  Wave waveA,waveB;
  class M1ButtonLookAndFeel final:public juce::LookAndFeel_V4{
@@ -115,9 +127,10 @@ private:
   void drawButtonBackground(juce::Graphics&,juce::Button&,const juce::Colour&,bool,bool) override;
  };
  M1ButtonLookAndFeel buttonLookAndFeel;
- AnimatedTextButton dButtonA{"D"},dButtonB{"D"},downA{"◀"},upA{"▶"},downB{"◀"},upB{"▶"},mkA{"MK"},mkB{"MK"};
+ AnimatedImageButton dButtonA,dButtonB,downA,upA,downB,upB,mkA,mkB;
  AnimatedImageButton du;
- juce::Label bpmA,bpmB,status;
+ BpmDisplay bpmA,bpmB;
+ juce::Label status;
  RackPanel dPanel,stemPanel;
  juce::Label stemTitle;
  AnimatedTextButton stemClose{"×"};
