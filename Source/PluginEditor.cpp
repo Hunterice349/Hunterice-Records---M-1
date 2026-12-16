@@ -63,13 +63,13 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  stemPanel.setVisible(false);addAndMakeVisible(stemPanel);stemPanel.setAlwaysOnTop(true);
  stemTitle.setText("DU STEM MIXER",juce::dontSendNotification);
  stemTitle.setColour(juce::Label::textColourId,juce::Colour(0xffe9f4fb));
- stemTitle.setFont(juce::Font(19.0f,juce::Font::bold));stemPanel.addAndMakeVisible(stemTitle);
+ stemTitle.setFont(juce::Font(juce::FontOptions(19.0f,juce::Font::bold)));stemPanel.addAndMakeVisible(stemTitle);
  style(stemClose);stemPanel.addAndMakeVisible(stemClose);stemClose.onClick=[this]{hideStemPanel();};
  const std::array<juce::String,4> stemNames={"DRUMS","BASS","OTHER","VOCALS"};
  for(size_t i=0;i<4;++i){
   stemLabels[i].setText(stemNames[i],juce::dontSendNotification);
   stemLabels[i].setColour(juce::Label::textColourId,juce::Colour(0xffb7c8d4));
-  stemLabels[i].setFont(juce::Font(12.0f,juce::Font::bold));stemPanel.addAndMakeVisible(stemLabels[i]);
+  stemLabels[i].setFont(juce::Font(juce::FontOptions(12.0f,juce::Font::bold)));stemPanel.addAndMakeVisible(stemLabels[i]);
   stemSliders[i].setSliderStyle(juce::Slider::LinearHorizontal);
   stemSliders[i].setRange(0.0,1.0,0.001);stemSliders[i].setTextBoxStyle(juce::Slider::TextBoxRight,false,64,22);
   stemSliders[i].setColour(juce::Slider::trackColourId,juce::Colour(0xff58b9db));
@@ -85,7 +85,7 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  }
  dTitle.setText("DECK PROCESSING",juce::dontSendNotification);
  dTitle.setColour(juce::Label::textColourId,juce::Colour(0xffe9f4fb));
- dTitle.setFont(juce::Font(19.0f,juce::Font::bold));dPanel.addAndMakeVisible(dTitle);
+ dTitle.setFont(juce::Font(juce::FontOptions(19.0f,juce::Font::bold)));dPanel.addAndMakeVisible(dTitle);
  style(dClose);dPanel.addAndMakeVisible(dClose);dClose.onClick=[this]{hideDPanel();};
  dEnableToggle.setColour(juce::ToggleButton::textColourId,juce::Colours::white);
  dAutoToggle.setColour(juce::ToggleButton::textColourId,juce::Colours::white);
@@ -94,7 +94,7 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  for(size_t i=0;i<dSliders.size();++i){
   dLabels[i].setText(names[i],juce::dontSendNotification);
   dLabels[i].setColour(juce::Label::textColourId,juce::Colour(0xffb7c8d4));
-  dLabels[i].setFont(juce::Font(11.0f,juce::Font::bold));
+  dLabels[i].setFont(juce::Font(juce::FontOptions(11.0f,juce::Font::bold)));
   dPanel.addAndMakeVisible(dLabels[i]);
   dSliders[i].setSliderStyle(juce::Slider::LinearHorizontal);
   dSliders[i].setTextBoxStyle(juce::Slider::TextBoxRight,false,64,22);
@@ -289,21 +289,21 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
 
  // Scale typography and the D-rack's internal layout with the chassis too.
  const float fs=juce::jmax(8.0f,11.0f*s);
- bpmA.setFont(juce::Font(20.0f*s,juce::Font::bold));
- bpmB.setFont(juce::Font(20.0f*s,juce::Font::bold));
- status.setFont(juce::Font(fs));
- dTitle.setFont(juce::Font(19.0f*s,juce::Font::bold));
+ bpmA.setFont(juce::Font(juce::FontOptions(20.0f*s,juce::Font::bold)));
+ bpmB.setFont(juce::Font(juce::FontOptions(20.0f*s,juce::Font::bold)));
+ status.setFont(juce::Font(juce::FontOptions(fs)));
+ dTitle.setFont(juce::Font(juce::FontOptions(19.0f*s,juce::Font::bold)));
  dTitle.setBounds(juce::roundToInt(18*s),juce::roundToInt(12*s),juce::roundToInt(430*s),juce::roundToInt(34*s));
  dClose.setBounds(juce::roundToInt(466*s),juce::roundToInt(10*s),juce::roundToInt(34*s),juce::roundToInt(32*s));
  dEnableToggle.setBounds(juce::roundToInt(20*s),juce::roundToInt(54*s),juce::roundToInt(180*s),juce::roundToInt(28*s));
  dAutoToggle.setBounds(juce::roundToInt(220*s),juce::roundToInt(54*s),juce::roundToInt(180*s),juce::roundToInt(28*s));
- stemTitle.setFont(juce::Font(19.0f*s,juce::Font::bold));
+ stemTitle.setFont(juce::Font(juce::FontOptions(19.0f*s,juce::Font::bold)));
  stemTitle.setBounds(juce::roundToInt(18*s),juce::roundToInt(12*s),juce::roundToInt(420*s),juce::roundToInt(34*s));
  stemClose.setBounds(juce::roundToInt(450*s),juce::roundToInt(10*s),juce::roundToInt(34*s),juce::roundToInt(32*s));
  for(int i=0;i<4;++i){
   const int y=88+i*62;
   stemLabels[static_cast<size_t>(i)].setBounds(juce::roundToInt(24*s),juce::roundToInt(y*s),juce::roundToInt(90*s),juce::roundToInt(28*s));
-  stemLabels[static_cast<size_t>(i)].setFont(juce::Font(fs,juce::Font::bold));
+  stemLabels[static_cast<size_t>(i)].setFont(juce::Font(juce::FontOptions(fs,juce::Font::bold)));
   stemSliders[static_cast<size_t>(i)].setBounds(juce::roundToInt(116*s),juce::roundToInt(y*s),juce::roundToInt(255*s),juce::roundToInt(30*s));
   stemSliders[static_cast<size_t>(i)].setTextBoxStyle(juce::Slider::TextBoxRight,false,juce::jmax(40,juce::roundToInt(58*s)),juce::jmax(16,juce::roundToInt(22*s)));
   stemMuteButtons[static_cast<size_t>(i)].setBounds(juce::roundToInt(376*s),juce::roundToInt(y*s),juce::roundToInt(62*s),juce::roundToInt(30*s));
@@ -312,7 +312,7 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
  for(int i=0;i<7;++i){
   const int y=99+i*43;
   dLabels[size_t(i)].setBounds(juce::roundToInt(22*s),juce::roundToInt(y*s),juce::roundToInt(142*s),juce::roundToInt(27*s));
-  dLabels[size_t(i)].setFont(juce::Font(fs,juce::Font::bold));
+  dLabels[size_t(i)].setFont(juce::Font(juce::FontOptions(fs,juce::Font::bold)));
   dSliders[size_t(i)].setBounds(juce::roundToInt(166*s),juce::roundToInt(y*s),juce::roundToInt(326*s),juce::roundToInt(29*s));
   dSliders[size_t(i)].setTextBoxStyle(juce::Slider::TextBoxRight,false,juce::jmax(40,juce::roundToInt(64*s)),juce::jmax(16,juce::roundToInt(22*s)));
  }
