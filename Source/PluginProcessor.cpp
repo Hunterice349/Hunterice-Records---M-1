@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <numeric>
 #include <limits>
+#include <vector>
 
 namespace {
 float readSample(const juce::AudioBuffer<float>& b,int c,double p) noexcept {
@@ -172,12 +173,13 @@ public:
    probeArguments.add("--version");
    juce::ChildProcess probe;
    if(!probe.start(probeArguments,0))continue;
-   if(probe.waitForProcessToFinish(3000)&&probe.getExitCode()==0){
+   const bool probeFinished=probe.waitForProcessToFinish(3000);
+   if(probeFinished&&probe.getExitCode()==0){
     pythonCommand=candidate;
     break;
    }
-   // The probe only runs --version; it is safe to stop if an unusual wrapper hangs.
-   probe.kill();
+   // The probe only runs --version; stop it only if an unusual wrapper hangs.
+   if(!probeFinished)probe.kill();
   }
   if(pythonCommand.isEmpty()){
    cleanup();
