@@ -384,6 +384,29 @@ void testPitchShifterTransitionClickSafety() {
           "Pitch shifter transition steps remain close to steady-state steps");
 }
 
+void testDeckTransitionFadeIn() {
+    juce::SmoothedValue<float> fade;
+    fade.reset(sr, 0.008);
+    fade.setCurrentAndTargetValue(1.0f);
+    m1::scratch::beginFadeIn(fade);
+    float previous = 0.0f;
+    bool monotonic = true;
+    bool finite = true;
+    for (int i = 0; i < static_cast<int>(sr * 0.008); ++i) {
+        const float value = fade.getNextValue();
+        finite = finite && std::isfinite(value) && value >= 0.0f && value <= 1.0f;
+        monotonic = monotonic && value >= previous;
+        previous = value;
+    }
+    check(finite, "Deck transition fade remains finite and bounded");
+    check(monotonic, "Deck transition fade rises monotonically without a step");
+    check(std::abs(fade.getCurrentValue() - 1.0f) < 1.0e-6f,
+          "Deck transition fade reaches unity after its configured duration");
+    m1::scratch::beginFadeIn(fade);
+    check(fade.getCurrentValue() == 0.0f,
+          "A new deck transition restarts its fade from silence");
+}
+
 void testSeekOffsetReanchoring() {
     constexpr double sourcePosition = 37.25;
     constexpr double anchorTime = 12.5;
@@ -498,6 +521,7 @@ int main() {
     testTransportTimestampSanitization();
     testTransportDiscontinuityDetection();
     testSeekOffsetReanchoring();
+    testDeckTransitionFadeIn();
     testScratchInputSanitization();
     testScratchReversePlayback();
     testPitchShifterRejectsNonFiniteControls();
