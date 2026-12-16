@@ -189,6 +189,72 @@ void testPitchShifterScratchTransition() {
     check(energy > 0.01, "Pitch shifter resumes from recent unity-bypass audio instead of stale silence");
 }
 
+double estimatePositiveCrossingFrequency(const juce::AudioBuffer<float>& audio,
+                                          int channel, int startSample, int endSample) {
+    if (channel < 0 || channel >= audio.getNumChannels() ||
+        startSample < 1 || endSample > audio.getNumSamples() || endSample <= startSample)
+        return 0.0;
+    int crossings = 0;
+    double firstCrossing = 0.0;
+    double lastCrossing = 0.0;
+    for (int i = startSample; i < endSample; ++i) {
+        const float previous = audio.getSample(channel, i - 1);
+        const float current = audio.getSample(channel, i);
+        if (previous <= 0.0f && current > 0.0f) {
+            const double fraction = static_cast<double>(-previous) /
+                static_cast<double>(current - previous);
+            const double position = static_cast<double>(i - 1) + fraction;
+            if (crossings == 0) firstCrossing = position;
+            lastCrossing = position;
+            ++crossings;
+        }
+    }
+    if (crossings < 2) return 0.0;
+    return static_cast<double>(crossings - 1) * sr / (lastCrossing - firstCrossing);
+}
+
+void testPitchShifterFrequencyAccuracy() {
+    constexpr double inputFrequency = 440.0;
+    constexpr int sampleCount = static_cast<int>(sr * 3.0);
+    constexpr int blockSize = 512;
+    const std::array<std::pair<float, double>, 2> shifts{{
+        {12.0f, 880.0}, {-12.0f, 220.0}
+    }};
+
+    for (const auto& test : shifts) {
+        m1::PitchShifter shifter;
+        shifter.prepare(sr, blockSize);
+        shifter.setSemitones(test.first);
+
+        juce::AudioBuffer<float> audio(2, sampleCount);
+        for (int i = 0; i < sampleCount; ++i) {
+            const float sample = 0.35f * std::sin(
+                juce::MathConstants<float>::twoPi * static_cast<float>(inputFrequency) *
+                static_cast<float>(i) / static_cast<float>(sr));
+            audio.setSample(0, i, sample);
+            audio.setSample(1, i, -sample);
+        }
+
+        for (int start = 0; start < sampleCount; start += blockSize)
+            shifter.process(audio, juce::jmin(blockSize, sampleCount - start));
+
+        const int analysisStart = static_cast<int>(sr * 0.6);
+        const int analysisEnd = static_cast<int>(sr * 2.8);
+        const double leftFrequency = estimatePositiveCrossingFrequency(audio, 0, analysisStart, analysisEnd);
+        const double rightFrequency = estimatePositiveCrossingFrequency(audio, 1, analysisStart, analysisEnd);
+        const double tolerance = test.second * 0.04;
+        std::cout << "INFO: Pitch shift " << test.first << " semitones, expected="
+                  << test.second << "Hz, left=" << leftFrequency
+                  << "Hz, right=" << rightFrequency << "Hz\\n";
+        check(std::abs(leftFrequency - test.second) <= tolerance,
+              "Pitch shifter frequency accuracy for " + std::to_string(static_cast<int>(test.first)) +
+              " semitones (left channel)");
+        check(std::abs(rightFrequency - test.second) <= tolerance,
+              "Pitch shifter frequency accuracy for " + std::to_string(static_cast<int>(test.first)) +
+              " semitones (right channel)");
+    }
+}
+
 void testScratchReversePlayback() {
     juce::AudioBuffer<float> ramp(1, 4);
     for (int i = 0; i < 4; ++i)
@@ -226,6 +292,7 @@ int main() {
     testBpmBoundaries();
     testScratchReversePlayback();
     testPitchShifterScratchTransition();
+    testPitchShifterFrequencyAccuracy();
     if (failures != 0) {
         std::cerr << failures << " DSP test(s) failed.\n";
         return 1;
