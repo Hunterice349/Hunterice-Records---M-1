@@ -434,7 +434,8 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
         return;
     }
 
-    const double transportTime = position->getTimeInSeconds().orFallback(fallbackTime);
+    const double reportedTransportTime = position->getTimeInSeconds().orFallback(fallbackTime);
+    const double transportTime = m1::scratch::sanitizeTransportTime(reportedTransportTime, fallbackTime);
     const double blockDuration = static_cast<double>(out.getNumSamples()) / rate;
     const double expectedTransportTime = transportTime + blockDuration;
     // A seek, loop wrap, or host reposition is a discontinuity. Reset the
