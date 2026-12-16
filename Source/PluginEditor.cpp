@@ -18,12 +18,12 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   mkArt(image(M1Assets::ButtonMK_png,M1Assets::ButtonMK_pngSize)),
   arrowLeftArt(image(M1Assets::ArrowDown_png,M1Assets::ArrowDown_pngSize)),
   arrowRightArt(image(M1Assets::ArrowUp_png,M1Assets::ArrowUp_pngSize)),
-  color(image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
-  scratch(image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
-  mixA(image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
-  panA(image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
-  mixB(image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
-  panB(image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  color(image(M1Assets::DialColor_png,M1Assets::DialColor_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  scratch(image(M1Assets::DialScratch_png,M1Assets::DialScratch_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  mixA(image(M1Assets::DialMixA_png,M1Assets::DialMixA_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  panA(image(M1Assets::DialPanA_png,M1Assets::DialPanA_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  mixB(image(M1Assets::DialMixB_png,M1Assets::DialMixB_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  panB(image(M1Assets::DialPanB_png,M1Assets::DialPanB_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
   waveA(p,0,image(M1Assets::TrackA_png,M1Assets::TrackA_pngSize)),
   waveB(p,1,image(M1Assets::TrackB_png,M1Assets::TrackB_pngSize)),
   bpmA(image(M1Assets::BPMScreen_png,M1Assets::BPMScreen_pngSize)),
@@ -177,6 +177,17 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
  const auto centre=bounds.getCentre();
  const float value=juce::jlimit(0.0f,1.0f,static_cast<float>(
      (getValue()-getMinimum())/juce::jmax(0.0001,getMaximum()-getMinimum())));
+ // Each control owns its own supplied artwork. Rotate the physical dial face
+ // through the standard left-minimum / right-maximum travel range.
+ if(skinImage.isValid()){
+  const float angle=(value-0.5f)*3.0f*juce::MathConstants<float>::halfPi;
+  g.saveState();
+  g.addTransform(juce::AffineTransform::rotation(angle,centre.x,centre.y));
+  g.drawImageWithin(skinImage,0,0,getWidth(),getHeight(),
+                    juce::RectanglePlacement::centred);
+  g.restoreState();
+  return;
+ }
  // Every parameter reuses the same physical knob skin and shared 3D frame sequence.
  // Only the attached parameter value changes; the visual design stays identical.
  constexpr int tile=96, framesOnRow=4;
