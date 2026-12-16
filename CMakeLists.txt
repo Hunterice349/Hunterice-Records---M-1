@@ -15,6 +15,8 @@ endif()
 juce_add_binary_data(M1Assets NAMESPACE M1Assets SOURCES
   Assets/Case.jpg Assets/KnobColor.png Assets/KnobScratch.png
   Assets/KnobMixA.png Assets/KnobPanA.png Assets/KnobMixB.png Assets/KnobPanB.png Assets/ButtonDU.png
+  Assets/ButtonD.png Assets/ButtonMK.png Assets/ArrowLeft.png Assets/ArrowRight.png
+  Assets/BpmScreen.png Assets/WaveA.png Assets/WaveB.png
   tools/du/m1_du.py)
 juce_add_plugin(HuntericeRecordsM1
   COMPANY_NAME "Hunterice Records"
