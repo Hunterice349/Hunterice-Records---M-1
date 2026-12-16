@@ -498,6 +498,7 @@ void HuntericeRecordsM1AudioProcessorEditor::showDUMenu(){
  menu.addItem(2,"Separate Deck B");
  menu.addItem(5,"Open Deck A Stem Mixer",proc.getStemSet(0)!=nullptr);
  menu.addItem(6,"Open Deck B Stem Mixer",proc.getStemSet(1)!=nullptr);
+ menu.addItem(7,"Cancel running DU separation");
  menu.addSeparator();
  menu.addItem(3,"Choose local htdemucs model folder...");
  menu.addItem(4,"Choose stems output folder...");
@@ -508,6 +509,7 @@ void HuntericeRecordsM1AudioProcessorEditor::showDUMenu(){
   else if(result==2)safe->runDU(1);
   else if(result==5)safe->showStemPanel(0);
   else if(result==6)safe->showStemPanel(1);
+  else if(result==7){safe->proc.cancelSeparation();safe->statusText("DU CANCELLATION REQUESTED — stopping the offline separation safely...");}
   else if(result==3)safe->chooseDUFolder(true);
   else if(result==4)safe->chooseDUFolder(false);
  });
