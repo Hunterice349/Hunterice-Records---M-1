@@ -30,6 +30,7 @@ private:
  };
  class AnimatedImageButton final:public juce::ImageButton,private juce::Timer{
  public:
+  void setDUChrome(bool enabled) noexcept{chromeDU=enabled;repaint();}
   void mouseDown(const juce::MouseEvent& e)override{
    juce::ImageButton::mouseDown(e);targetDepth=1.0f;startTimerHz(60);
   }
@@ -37,6 +38,35 @@ private:
    juce::ImageButton::mouseUp(e);targetDepth=0.0f;startTimerHz(60);
   }
   void paintButton(juce::Graphics& g,bool highlighted,bool down)override{
+   if(chromeDU){
+    auto face=getLocalBounds().toFloat().reduced(3.0f);
+    const float depth=pressDepth*2.2f;
+    g.setColour(juce::Colour(0xe0000000));
+    g.fillEllipse(face.translated(0.0f,depth+3.0f));
+    auto shell=face.translated(0.0f,depth);
+    g.setGradientFill(juce::ColourGradient(
+        juce::Colour(0xfff0f2f3),shell.getX(),shell.getY(),
+        juce::Colour(0xff15191d),shell.getRight(),shell.getBottom(),false));
+    g.fillEllipse(shell);
+    auto darkRim=shell.reduced(shell.getWidth()*0.055f);
+    g.setColour(juce::Colour(0xff090b0d));
+    g.drawEllipse(darkRim,juce::jmax(2.0f,shell.getWidth()*0.035f));
+    auto metalFace=shell.reduced(shell.getWidth()*0.105f);
+    g.setGradientFill(juce::ColourGradient(
+        juce::Colour(0xffd5d7d8),metalFace.getX(),metalFace.getY(),
+        juce::Colour(0xff686b6d),metalFace.getRight(),metalFace.getBottom(),false));
+    g.fillEllipse(metalFace);
+    g.setColour(juce::Colour(0x99ffffff));
+    g.drawEllipse(metalFace.reduced(1.0f),1.0f);
+    g.setColour(juce::Colour(0xff050505));
+    g.setFont(juce::Font(juce::FontOptions(metalFace.getHeight()*0.34f,juce::Font::bold)));
+    g.drawFittedText("DU",metalFace.toNearestInt(),juce::Justification::centred,1);
+    if(highlighted){
+     g.setColour(juce::Colour(0x337fe4ff));
+     g.drawEllipse(shell.reduced(1.0f),2.0f);
+    }
+    return;
+   }
    auto plate=getLocalBounds().toFloat().reduced(2.0f);
    const float depth=pressDepth*2.2f;
    g.setColour(juce::Colour(0xd8000000));
@@ -64,11 +94,15 @@ private:
    repaint();
   }
   float pressDepth=0.0f,targetDepth=0.0f;
+  bool chromeDU=false;
  };
  class Dial:public juce::Slider{
  public:
   explicit Dial(juce::Image i,juce::Image atlas,int index):image(std::move(i)),meshAtlas(std::move(atlas)),atlasIndex(index){
    setSliderStyle(RotaryHorizontalVerticalDrag);setTextBoxStyle(NoTextBox,false,0,0);setRange(0,1,.001);
+   // Use a complete 360-degree rotary travel rather than the previous 270-degree arc.
+   setRotaryParameters(-juce::MathConstants<float>::halfPi,
+                       3.0f*juce::MathConstants<float>::halfPi,true);
    valueEditor.setJustificationType(juce::Justification::centred);
    valueEditor.setColour(juce::Label::backgroundColourId,juce::Colour(0xee101820));
    valueEditor.setColour(juce::Label::textColourId,juce::Colours::white);
