@@ -443,7 +443,8 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     // into the newly selected position.
     const double discontinuityTolerance = juce::jmax(0.05, blockDuration * 2.0);
     const bool transportDiscontinuity = !wasPlaying || !hasPreviousTransport
-        || std::abs(transportTime - expectedNextTransportTime) > discontinuityTolerance;
+        || m1::scratch::isTransportDiscontinuity(
+            transportTime, expectedNextTransportTime, discontinuityTolerance);
     if (transportDiscontinuity) {
         shifterA.reset();
         shifterB.reset();
