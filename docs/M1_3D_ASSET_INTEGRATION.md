@@ -10,8 +10,11 @@ or a final production enclosure.
 ## Chassis model progress
 The current blockout has a 452 × 290 × 63 mm envelope, ten named objects, beveled edges,
 a full top aluminium plate, walnut side cheeks, a rear rail, bottom support and four fasteners.
-Still required: align geometry against approved reference measurements, add exact connector and
-control cut-outs, refine joinery/fasteners, create a reviewed render, and approve materials.
+Stage 1 refinement now also includes a procedural panel-hardware source at
+`Assets/Models/panel/M1_panel_hardware.obj`: six rotary collars, two waveform bezels,
+two BPM surrounds and nine button mounting bases. These are raised accessory meshes, not
+boolean cut-outs. Still required: verify dimensions against approved mechanical references,
+add actual connector/control cut-outs and joinery, create reviewed renders, and approve materials.
 
 ## Rendering strategy
 1. Author and approve source meshes outside the runtime plugin.
@@ -23,7 +26,7 @@ control cut-outs, refine joinery/fasteners, create a reviewed render, and approv
 
 ## Model order
 1. Chassis assembly (blockout exists; refinement and approval remain).
-2. Six rotary controls with consistent scale, pivot, materials and 360-degree renders.
+2. Six rotary controls with consistent scale, pivot, materials and 360-degree renders (mounting collars are now defined).
 3. D/MK/arrow/DU buttons with raised body and pressed/released states.
 4. BPM and waveform display assemblies.
 

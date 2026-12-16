@@ -25,8 +25,11 @@ jobs:
         run: |
           python -m py_compile tools/du/m1_du.py
           python -m unittest discover -s tools/du -p "test_*.py" -v
-      - name: Validate 3D source mesh
-        run: python tools/3d/validate_obj.py Assets/Models/chassis/M1_chassis_blockout.obj
+      - name: Generate and validate M-1 source meshes
+        run: |
+          python tools/3d/generate_m1_chassis.py
+          python tools/3d/generate_m1_panel_hardware.py
+          python tools/3d/validate_obj.py Assets/Models/chassis/M1_chassis_blockout.obj Assets/Models/panel/M1_panel_hardware.obj
       - name: Restore supplied artwork archive from main
         run: |
           git fetch origin main --depth=1
