@@ -14,13 +14,20 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  :AudioProcessorEditor(&p),proc(p),
   chassis(image(M1Assets::Case_jpg,M1Assets::Case_jpgSize)),
   duArt(image(M1Assets::ButtonDU_png,M1Assets::ButtonDU_pngSize)),
+  dArt(image(M1Assets::ButtonD_png,M1Assets::ButtonD_pngSize)),
+  mkArt(image(M1Assets::ButtonMK_png,M1Assets::ButtonMK_pngSize)),
+  arrowLeftArt(image(M1Assets::ArrowLeft_png,M1Assets::ArrowLeft_pngSize)),
+  arrowRightArt(image(M1Assets::ArrowRight_png,M1Assets::ArrowRight_pngSize)),
   color(image(M1Assets::KnobColor_png,M1Assets::KnobColor_pngSize)),
   scratch(image(M1Assets::KnobScratch_png,M1Assets::KnobScratch_pngSize)),
   mixA(image(M1Assets::KnobMixA_png,M1Assets::KnobMixA_pngSize)),
   panA(image(M1Assets::KnobPanA_png,M1Assets::KnobPanA_pngSize)),
   mixB(image(M1Assets::KnobMixB_png,M1Assets::KnobMixB_pngSize)),
   panB(image(M1Assets::KnobPanB_png,M1Assets::KnobPanB_pngSize)),
-  waveA(p,0),waveB(p,1){
+  waveA(p,0,image(M1Assets::WaveA_png,M1Assets::WaveA_pngSize)),
+  waveB(p,1,image(M1Assets::WaveB_png,M1Assets::WaveB_pngSize)),
+  bpmA(image(M1Assets::BpmScreen_png,M1Assets::BpmScreen_pngSize)),
+  bpmB(image(M1Assets::BpmScreen_png,M1Assets::BpmScreen_pngSize)){
  const auto appData=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
      .getChildFile("Hunterice Records").getChildFile("M-1");
  const auto savedModelDirectory=proc.parameters.state.getProperty("duModelDirectory").toString();
@@ -33,9 +40,17 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  setSize(savedSize.x,savedSize.y);setResizable(true,true);setResizeLimits(688,384,2064,1152);getConstrainer()->setFixedAspectRatio(W/H);
  panA.setRange(-1,1,.001);panB.setRange(-1,1,.001);
  for(auto*c:std::array<juce::Component*,8>{&color,&scratch,&mixA,&panA,&mixB,&panB,&waveA,&waveB})addAndMakeVisible(c);
- for(auto*b:std::array<juce::TextButton*,8>{&dButtonA,&dButtonB,&downA,&upA,&downB,&upB,&mkA,&mkB}){
-  style(*b);b->setLookAndFeel(&buttonLookAndFeel);addAndMakeVisible(b);
- }
+ auto setSkin=[](juce::ImageButton&button,const juce::Image&skin){
+  button.setImages(false,true,true,skin,1.0f,juce::Colours::transparentBlack,
+                   skin,0.92f,juce::Colours::transparentBlack,
+                   skin,0.82f,juce::Colours::transparentBlack);
+ };
+ for(auto*b:std::array<juce::ImageButton*,8>{&dButtonA,&dButtonB,&downA,&upA,&downB,&upB,&mkA,&mkB})
+  addAndMakeVisible(b);
+ setSkin(dButtonA,dArt);setSkin(dButtonB,dArt);
+ setSkin(downA,arrowLeftArt);setSkin(downB,arrowLeftArt);
+ setSkin(upA,arrowRightArt);setSkin(upB,arrowRightArt);
+ setSkin(mkA,mkArt);setSkin(mkB,mkArt);
  dClose.setLookAndFeel(&buttonLookAndFeel);
  dButtonA.setTooltip("Open Deck A processing rack");dButtonB.setTooltip("Open Deck B processing rack");
  du.setImages(false,true,true,duArt,1,juce::Colours::transparentBlack,duArt,.9f,juce::Colours::transparentBlack,duArt,.8f,juce::Colours::transparentBlack);addAndMakeVisible(du);
@@ -202,9 +217,10 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::
 
 void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
  auto r=getLocalBounds().toFloat();
- g.setColour(juce::Colour(0xff080d14));g.fillRoundedRectangle(r,5.0f);
- g.setColour(juce::Colour(0xff34404c));g.drawRoundedRectangle(r.reduced(0.5f),5.0f,1.0f);
- auto display=r.reduced(7.0f);
+ if(screenSkin.isValid())g.drawImageWithin(screenSkin,0,0,getWidth(),getHeight(),juce::RectanglePlacement::stretchToFit);
+ else{g.setColour(juce::Colour(0xff080d14));g.fillRoundedRectangle(r,5.0f);}
+ g.setColour(juce::Colour(0xff34404c).withAlpha(0.45f));g.drawRoundedRectangle(r.reduced(0.5f),5.0f,1.0f);
+ auto display=r.reduced(juce::jmax(7.0f,r.getHeight()*0.055f));
  g.saveState();g.reduceClipRegion(display.toNearestInt());
  g.setColour(juce::Colour(0xff111a25));g.fillRect(display);
  g.setColour(juce::Colour(0xff24303c).withAlpha(0.55f));
