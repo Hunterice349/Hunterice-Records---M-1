@@ -12,7 +12,7 @@ constexpr float W=1376,H=768;
 
 HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(HuntericeRecordsM1AudioProcessor&p)
  :AudioProcessorEditor(&p),proc(p),
-  chassis(image(M1Assets::M1Chassis_webp,M1Assets::M1Chassis_webpSize)),
+  chassis(image(M1Assets::M1Chassis_jpg,M1Assets::M1Chassis_jpgSize)),
   duArt(image(M1Assets::ButtonDU_png,M1Assets::ButtonDU_pngSize)),
   dArt(image(M1Assets::ButtonD_png,M1Assets::ButtonD_pngSize)),
   mkArt(image(M1Assets::ButtonMK_png,M1Assets::ButtonMK_pngSize)),
@@ -69,7 +69,7 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  for(int deck=0;deck<2;++deck){
   auto*screen=deck==0?&bpmA:&bpmB;
   screen->setEditable(true,false,false);
-  screen->setTooltip("Target BPM follows DAW tempo by default. Type a target BPM here; arrows adjust by 1 BPM while retaining the DAW tempo offset.");
+  screen->setTooltip("Independent plugin BPM. Changing DAW tempo does not alter this deck. Type a target BPM or use the arrows.");
   screen->onEditorHide=[this,deck,screen]{
    auto t=screen->getText().trim().replace(",",".");
    const auto numericBody=(t.startsWithChar('+')||t.startsWithChar('-'))?t.substring(1):t;
@@ -586,7 +586,7 @@ void HuntericeRecordsM1AudioProcessorEditor::timerCallback(){
  const bool dawSync=proc.isHostBpmAvailable();
  bpmA.setEditable(true,false,false);bpmB.setEditable(true,false,false);
  downA.setEnabled(true);upA.setEnabled(true);downB.setEnabled(true);upB.setEnabled(true);
- const auto syncLabel=dawSync?"DAW SYNC + USER OFFSET":"INTERNAL BPM";
+ const auto syncLabel=dawSync?"DAW SYNC":"PLUGIN BPM — DAW INDEPENDENT";
  bpmA.setTooltip(juce::String(syncLabel)+" | Detected: "+juce::String(proc.getDetectedBpm(0),1)+" BPM | Active: "+juce::String(proc.getBpm(0),1)+" BPM");
  bpmB.setTooltip(juce::String(syncLabel)+" | Detected: "+juce::String(proc.getDetectedBpm(1),1)+" BPM | Active: "+juce::String(proc.getBpm(1),1)+" BPM");
  const auto* autoParam=proc.parameters.getRawParameterValue(selectedDeck==0?"dAutoA":"dAutoB");
