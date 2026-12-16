@@ -15,6 +15,19 @@ inline double sanitizeTransportTime(double candidate, double fallback) noexcept
     return std::isfinite(fallback) ? fallback : 0.0;
 }
 
+// Keep a deck's source position stable when its playback ratio changes.
+// A single transport-time snapshot must be used for both sides of the re-anchor.
+inline double seekOffsetForPosition(double sourcePosition,
+                                    double transportTime,
+                                    double playbackRatio) noexcept
+{
+    if (!std::isfinite(sourcePosition) || !std::isfinite(transportTime) ||
+        !std::isfinite(playbackRatio) || playbackRatio <= 0.0)
+        return 0.0;
+    const double offset = sourcePosition - transportTime * playbackRatio;
+    return std::isfinite(offset) ? offset : 0.0;
+}
+
 // Sanitize mouse/automation input before it reaches scratch state.
 inline double clampScratchPosition(double seconds, double duration, double sampleRate) noexcept
 {
