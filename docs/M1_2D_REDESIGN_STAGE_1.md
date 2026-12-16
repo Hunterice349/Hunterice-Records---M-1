@@ -8,7 +8,7 @@ This stage deliberately uses a flat 2D interface. No new chassis, perspective ar
 - Both waveform panels use a dark display area, restrained grid, and a thin neutral frame.
 - Main Color and Scratch dials are larger than the four Mix/Pan dials.
 - Knobs and buttons are drawn as flat 2D controls for this stage. The supplied metallic knob/button images are reference material for a later artwork pass, not rendered as 3D in this stage.
-- Existing chassis artwork is retained temporarily; the new enclosure is intentionally out of scope until the user supplies it.
+- The supplied black-metal front chassis with wooden side panels is now the preferred chassis source. CI converts `Assets/Chassis/M1_chassis_front.webp` to the compact `Assets/Case.jpg` BinaryData image before building. The original archive chassis remains a fallback when the new asset is absent.
 
 ## Uploaded reference material
 The conversation supplied:
@@ -23,7 +23,7 @@ The conversation supplied:
 - Polish_20261216_160113354.png — smaller dial reference.
 - Polish_20261216_160202648.png — DU button reference.
 
-The images are documented here as design references. They are not yet integrated into the compiled BinaryData resources.
+The knob and button images are documented as design references and are not yet integrated into the compiled BinaryData resources. The front chassis is integrated through the asset-preparation step and compiled as `Case.jpg`.
 
 ## Waveform interaction
 - Left-click on a loaded waveform seeks; dragging near the playhead performs scratch interaction.
