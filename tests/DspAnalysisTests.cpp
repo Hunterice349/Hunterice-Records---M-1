@@ -308,6 +308,7 @@ void testPitchShifterTransitionClickSafety() {
             const float leftStep = std::abs(left - previousLeft);
             const float rightStep = std::abs(right - previousRight);
             const bool nearTransition =
+                b <= 2 ||
                 (b >= transitionBlock - 2 && b <= transitionBlock + 2) ||
                 (b >= transitionBlock + 58 && b <= transitionBlock + 62);
             if (nearTransition)
@@ -323,8 +324,10 @@ void testPitchShifterTransitionClickSafety() {
               << " steady max step=" << largestSteadyStep << "\\n";
     check(std::isfinite(largestTransitionStep),
           "Pitch shifter parameter transitions remain finite");
-    check(largestTransitionStep < 0.75f,
+    check(largestTransitionStep < 0.25f,
           "Pitch shifter parameter transitions avoid large discontinuities");
+    check(largestTransitionStep <= largestSteadyStep * 4.0f + 0.08f,
+          "Pitch shifter transition steps remain close to steady-state steps");
 }
 
 void testScratchReversePlayback() {
