@@ -54,7 +54,8 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  dClose.setLookAndFeel(&buttonLookAndFeel);
  dButtonA.setTooltip("Open Deck A processing rack");dButtonB.setTooltip("Open Deck B processing rack");
  du.setImages(false,true,true,duArt,1,juce::Colours::transparentBlack,duArt,.9f,juce::Colours::transparentBlack,duArt,.8f,juce::Colours::transparentBlack);
- // Render the supplied DU artwork directly; do not paint a substitute chrome button.\n du.setDUChrome(false);addAndMakeVisible(du);
+ // Render the supplied DU artwork directly and keep the button visible.
+ du.setDUChrome(false);addAndMakeVisible(du);
  for(auto*loop:std::array<juce::ToggleButton*,2>{&loopA,&loopB}){
   addAndMakeVisible(loop);loop->setColour(juce::ToggleButton::textColourId,juce::Colours::white);
  }
@@ -176,8 +177,23 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
  const auto centre=bounds.getCentre();
  const float value=juce::jlimit(0.0f,1.0f,static_cast<float>(
      (getValue()-getMinimum())/juce::jmax(0.0001,getMaximum()-getMinimum())));
- // Rotate the supplied control artwork itself. The control remains a normal
- // JUCE rotary slider, so host automation and parameter attachments are intact.
+ // Each control owns six atlas rows: 24 views packed four across.
+ // Frames 0..18 provide a standard 270-degree left-to-right rotary sweep.
+ constexpr int tile=96, framesOnRow=4;
+ if(meshAtlas.isValid() && atlasIndex>=0 && atlasIndex<6
+    && meshAtlas.getWidth()>=tile*framesOnRow
+    && meshAtlas.getHeight()>=tile*36){
+  const int frame=juce::jlimit(0,18,juce::roundToInt(value*18.0f));
+  const int column=frame%framesOnRow;
+  const int row=atlasIndex*6+frame/framesOnRow;
+  auto frameImage=meshAtlas.getClippedImage({column*tile,row*tile,tile,tile});
+  if(frameImage.isValid()){
+   g.drawImageWithin(frameImage,0,0,getWidth(),getHeight(),
+                     juce::RectanglePlacement::centred);
+   return;
+  }
+ }
+ // Fallback to the supplied Chassis knob image if the generated 3D atlas is absent.
  if(image.isValid()){
   const float side=juce::jmin(bounds.getWidth(),bounds.getHeight());
   const float scale=side/static_cast<float>(juce::jmax(image.getWidth(),image.getHeight()));
@@ -190,14 +206,14 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
   g.drawImageTransformed(image,transform,true);
   return;
  }
- // Safe fallback if artwork is missing.
  const float diameter=juce::jmin(bounds.getWidth(),bounds.getHeight());
  auto shell=juce::Rectangle<float>(diameter,diameter).withCentre(centre);
  g.setColour(juce::Colour(0xd9000000));g.fillEllipse(shell.translated(0.0f,diameter*0.04f));
  g.setGradientFill(juce::ColourGradient(juce::Colour(0xffe7eaec),centre.x,shell.getY(),
                                         juce::Colour(0xff252a2e),centre.x,shell.getBottom(),false));
  g.fillEllipse(shell);
- const float angle=-juce::MathConstants<float>::halfPi+value*juce::MathConstants<float>::twoPi;
+ const float angle=-1.5f*juce::MathConstants<float>::halfPi+
+                   value*3.0f*juce::MathConstants<float>::halfPi;
  juce::Path pointer;
  pointer.startNewSubPath(centre.x+std::cos(angle)*diameter*.18f,
                          centre.y+std::sin(angle)*diameter*.18f);
