@@ -14,6 +14,23 @@ inline double sanitizeTransportTime(double candidate, double fallback) noexcept
     return std::isfinite(fallback) ? fallback : 0.0;
 }
 
+// Sanitize mouse/automation input before it reaches scratch state.
+inline double clampScratchPosition(double seconds, double duration, double sampleRate) noexcept
+{
+    if (!std::isfinite(seconds) || !std::isfinite(duration) ||
+        !std::isfinite(sampleRate) || duration <= 0.0 || sampleRate <= 0.0)
+        return 0.0;
+    const double lastValid = std::max(0.0, duration - 1.0 / sampleRate);
+    return juce::jlimit(0.0, lastValid, seconds);
+}
+
+inline double sanitizeScratchVelocity(double velocity, double sensitivity) noexcept
+{
+    if (!std::isfinite(velocity) || !std::isfinite(sensitivity))
+        return 0.0;
+    return juce::jlimit(-6.0, 6.0, velocity * sensitivity);
+}
+
 inline double wrapSamplePosition(double position, int sampleCount) noexcept
 {
     if (sampleCount <= 0 || !std::isfinite(position))
