@@ -54,7 +54,7 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  dClose.setLookAndFeel(&buttonLookAndFeel);
  dButtonA.setTooltip("Open Deck A processing rack");dButtonB.setTooltip("Open Deck B processing rack");
  du.setImages(false,true,true,duArt,1,juce::Colours::transparentBlack,duArt,.9f,juce::Colours::transparentBlack,duArt,.8f,juce::Colours::transparentBlack);
- du.setDUChrome(true);addAndMakeVisible(du);
+ // Render the supplied DU artwork directly; do not paint a substitute chrome button.\n du.setDUChrome(false);addAndMakeVisible(du);
  for(auto*l:std::array<juce::Label*,3>{&bpmA,&bpmB,&status}){
   l->setJustificationType(juce::Justification::centred);l->setColour(juce::Label::textColourId,juce::Colours::white);addAndMakeVisible(l);
  }
@@ -78,8 +78,8 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  juce::Slider*sl[]={&color,&scratch,&mixA,&panA,&mixB,&panB};
  for(int i=0;i<6;++i)attach[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.parameters,ids[i],*sl[i]);
 
- dPanel.setVisible(false);addAndMakeVisible(dPanel);dPanel.setAlwaysOnTop(true);
- stemPanel.setVisible(false);addAndMakeVisible(stemPanel);stemPanel.setAlwaysOnTop(true);
+ addAndMakeVisible(dPanel);dPanel.setVisible(false);dPanel.setAlwaysOnTop(true);
+ addAndMakeVisible(stemPanel);stemPanel.setVisible(false);stemPanel.setAlwaysOnTop(true);
  stemTitle.setText("DU STEM MIXER",juce::dontSendNotification);
  stemTitle.setColour(juce::Label::textColourId,juce::Colour(0xffe9f4fb));
  stemTitle.setFont(juce::Font(juce::FontOptions(19.0f,juce::Font::bold)));stemPanel.addAndMakeVisible(stemTitle);
@@ -164,68 +164,41 @@ void HuntericeRecordsM1AudioProcessorEditor::M1ButtonLookAndFeel::drawButtonBack
  g.drawRoundedRectangle(raised.reduced(0.5f),5.0f,1.0f);
 }
 void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
- auto bounds=getLocalBounds().toFloat().reduced(3.0f);
+ auto bounds=getLocalBounds().toFloat().reduced(2.0f);
  if(bounds.isEmpty())return;
- const float diameter=juce::jmin(bounds.getWidth(),bounds.getHeight());
  const auto centre=bounds.getCentre();
  const float value=juce::jlimit(0.0f,1.0f,static_cast<float>(
      (getValue()-getMinimum())/juce::jmax(0.0001,getMaximum()-getMinimum())));
- const float angle=-juce::MathConstants<float>::halfPi+
-                   value*juce::MathConstants<float>::twoPi;
- auto circle=[&](float d){return juce::Rectangle<float>(d,d).withCentre(centre);};
- const auto shadow=circle(diameter*0.98f).translated(0.0f,diameter*0.045f);
- g.setColour(juce::Colour(0xd9000000));g.fillEllipse(shadow);
- auto shell=circle(diameter*0.96f);
- g.setGradientFill(juce::ColourGradient(
-     juce::Colour(0xffe7eaec),centre.x,shell.getY(),
-     juce::Colour(0xff252a2e),centre.x,shell.getBottom(),false));
- g.fillEllipse(shell);
- g.setColour(juce::Colour(0xff080b0e));
- g.drawEllipse(shell.reduced(diameter*0.018f),diameter*0.025f);
- auto rim=circle(diameter*0.865f);
- g.setGradientFill(juce::ColourGradient(
-     juce::Colour(0xfff5f6f6),rim.getX(),rim.getY(),
-     juce::Colour(0xff55595c),rim.getRight(),rim.getBottom(),false));
- g.fillEllipse(rim);
- auto face=circle(diameter*0.795f);
- g.setGradientFill(juce::ColourGradient(
-     juce::Colour(0xffd8d9d9),face.getX(),face.getY(),
-     juce::Colour(0xff77797a),face.getRight(),face.getBottom(),false));
- g.fillEllipse(face);
- g.saveState();
- juce::Path clip;clip.addEllipse(face);g.reduceClipRegion(clip);
- // Fine radial brushing recreates the supplied satin-metal finish.
- for(int i=0;i<144;++i){
-  const float a=juce::MathConstants<float>::twoPi*static_cast<float>(i)/144.0f;
-  juce::Path grain;
-  grain.startNewSubPath(centre.x+std::cos(a)*diameter*0.055f,
-                        centre.y+std::sin(a)*diameter*0.055f);
-  grain.lineTo(centre.x+std::cos(a)*diameter*0.385f,
-               centre.y+std::sin(a)*diameter*0.385f);
-  g.setColour((i%2==0?juce::Colour(0x28ffffff):juce::Colour(0x22000000)));
-  g.strokePath(grain,juce::PathStrokeType(0.55f));
+ // Rotate the supplied control artwork itself. The control remains a normal
+ // JUCE rotary slider, so host automation and parameter attachments are intact.
+ if(image.isValid()){
+  const float side=juce::jmin(bounds.getWidth(),bounds.getHeight());
+  const float scale=side/static_cast<float>(juce::jmax(image.getWidth(),image.getHeight()));
+  const float angle=-juce::MathConstants<float>::halfPi+
+                    value*juce::MathConstants<float>::twoPi;
+  auto transform=juce::AffineTransform::translation(
+      -0.5f*static_cast<float>(image.getWidth()),
+      -0.5f*static_cast<float>(image.getHeight()))
+      .scaled(scale).rotated(angle).translated(centre.x,centre.y);
+  g.drawImageTransformed(image,transform,true);
+  return;
  }
- g.restoreState();
- // The indicator is a physical inset slot and makes one complete revolution.
- const float inner=diameter*0.255f,outer=diameter*0.365f;
- const juce::Point<float> p1(centre.x+std::cos(angle)*inner,
-                             centre.y+std::sin(angle)*inner);
- const juce::Point<float> p2(centre.x+std::cos(angle)*outer,
-                             centre.y+std::sin(angle)*outer);
- juce::Path pointer;pointer.startNewSubPath(p1);pointer.lineTo(p2);
- g.setColour(juce::Colour(0x88000000));
- g.strokePath(pointer,juce::PathStrokeType(diameter*0.043f,
+ // Safe fallback if artwork is missing.
+ const float diameter=juce::jmin(bounds.getWidth(),bounds.getHeight());
+ auto shell=juce::Rectangle<float>(diameter,diameter).withCentre(centre);
+ g.setColour(juce::Colour(0xd9000000));g.fillEllipse(shell.translated(0.0f,diameter*0.04f));
+ g.setGradientFill(juce::ColourGradient(juce::Colour(0xffe7eaec),centre.x,shell.getY(),
+                                        juce::Colour(0xff252a2e),centre.x,shell.getBottom(),false));
+ g.fillEllipse(shell);
+ const float angle=-juce::MathConstants<float>::halfPi+value*juce::MathConstants<float>::twoPi;
+ juce::Path pointer;
+ pointer.startNewSubPath(centre.x+std::cos(angle)*diameter*.18f,
+                         centre.y+std::sin(angle)*diameter*.18f);
+ pointer.lineTo(centre.x+std::cos(angle)*diameter*.39f,
+                centre.y+std::sin(angle)*diameter*.39f);
+ g.setColour(juce::Colours::black);
+ g.strokePath(pointer,juce::PathStrokeType(juce::jmax(2.0f,diameter*.045f),
       juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
- const juce::Point<float> hi1(p1.x-0.7f,p1.y-0.7f),hi2(p2.x-0.7f,p2.y-0.7f);
- juce::Path highlight;highlight.startNewSubPath(hi1);highlight.lineTo(hi2);
- g.setColour(juce::Colour(0x99ffffff));
- g.strokePath(highlight,juce::PathStrokeType(juce::jmax(0.8f,diameter*0.009f),
-      juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
- auto hub=circle(diameter*0.075f);
- g.setGradientFill(juce::ColourGradient(
-     juce::Colour(0xfff4f5f5),hub.getX(),hub.getY(),
-     juce::Colour(0xff62676b),hub.getRight(),hub.getBottom(),false));
- g.fillEllipse(hub);
 }
 void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::MouseEvent&){
  valueEditor.setText(juce::String(getValue(),3),juce::dontSendNotification);
