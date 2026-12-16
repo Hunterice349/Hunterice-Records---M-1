@@ -262,10 +262,21 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::
 
 void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
  auto r=getLocalBounds().toFloat();
- if(screenSkin.isValid())g.drawImageWithin(screenSkin,0,0,getWidth(),getHeight(),juce::RectanglePlacement::stretchToFit);
- else{g.setColour(juce::Colour(0xff080d14));g.fillRoundedRectangle(r,5.0f);}
- g.setColour(juce::Colour(0xff34404c).withAlpha(0.45f));g.drawRoundedRectangle(r.reduced(0.5f),5.0f,1.0f);
- auto display=r.reduced(juce::jmax(7.0f,r.getHeight()*0.055f));
+ // Recessed display housing: shadow, machined bezel and inner glass lip.
+ g.setColour(juce::Colour(0xd9000000));
+ g.fillRoundedRectangle(r.translated(0.0f,3.0f),8.0f);
+ g.setGradientFill(juce::ColourGradient(
+     juce::Colour(0xff82909b),r.getX(),r.getY(),
+     juce::Colour(0xff10171e),r.getRight(),r.getBottom(),false));
+ g.fillRoundedRectangle(r,8.0f);
+ auto bezel=r.reduced(2.0f);
+ g.setColour(juce::Colour(0xff03070a));g.drawRoundedRectangle(bezel,6.0f,1.2f);
+ auto glass=bezel.reduced(2.0f);
+ if(screenSkin.isValid())g.drawImageWithin(screenSkin,juce::roundToInt(glass.getX()),juce::roundToInt(glass.getY()),
+     juce::roundToInt(glass.getWidth()),juce::roundToInt(glass.getHeight()),juce::RectanglePlacement::stretchToFit);
+ else{g.setColour(juce::Colour(0xff080d14));g.fillRoundedRectangle(glass,4.0f);}
+ g.setColour(juce::Colour(0x6678dfff));g.drawRoundedRectangle(glass.reduced(0.5f),4.0f,0.8f);
+ auto display=glass.reduced(juce::jmax(7.0f,glass.getHeight()*0.055f));
  g.saveState();g.reduceClipRegion(display.toNearestInt());
  g.setColour(juce::Colour(0xff111a25));g.fillRect(display);
  g.setColour(juce::Colour(0xff24303c).withAlpha(0.55f));

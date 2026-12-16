@@ -37,8 +37,22 @@ private:
    juce::ImageButton::mouseUp(e);targetDepth=0.0f;startTimerHz(60);
   }
   void paintButton(juce::Graphics& g,bool highlighted,bool down)override{
+   auto plate=getLocalBounds().toFloat().reduced(2.0f);
+   const float depth=pressDepth*2.2f;
+   g.setColour(juce::Colour(0xd8000000));
+   g.fillRoundedRectangle(plate.translated(0.0f,depth+3.0f),juce::jmin(9.0f,plate.getHeight()*0.16f));
+   auto shell=plate.translated(0.0f,depth);
+   g.setGradientFill(juce::ColourGradient(
+       juce::Colour(0xff87949e),shell.getX(),shell.getY(),
+       juce::Colour(0xff111820),shell.getRight(),shell.getBottom(),false));
+   g.fillRoundedRectangle(shell,juce::jmin(9.0f,shell.getHeight()*0.16f));
+   g.setColour(juce::Colour(0xff03070b));
+   g.drawRoundedRectangle(shell.reduced(0.8f),juce::jmin(8.0f,shell.getHeight()*0.15f),1.2f);
+   auto inset=shell.reduced(2.2f);
+   g.setColour(juce::Colour(0xff1a252e));
+   g.drawRoundedRectangle(inset,juce::jmin(7.0f,inset.getHeight()*0.15f),0.8f);
    g.saveState();
-   g.addTransform(juce::AffineTransform::translation(0.0f,pressDepth*2.0f));
+   g.addTransform(juce::AffineTransform::translation(0.0f,depth));
    juce::ImageButton::paintButton(g,highlighted,down);
    g.restoreState();
   }
@@ -77,7 +91,22 @@ private:
    setColour(juce::Label::backgroundColourId,juce::Colours::transparentBlack);
   }
   void paint(juce::Graphics&g)override{
-   if(image.isValid())g.drawImageWithin(image,0,0,getWidth(),getHeight(),juce::RectanglePlacement::stretchToFit);
+   auto outer=getLocalBounds().toFloat().reduced(1.0f);
+   g.setColour(juce::Colour(0xc9000000));
+   g.fillRoundedRectangle(outer.translated(0.0f,3.0f),5.0f);
+   g.setGradientFill(juce::ColourGradient(
+       juce::Colour(0xff8997a2),outer.getX(),outer.getY(),
+       juce::Colour(0xff121920),outer.getRight(),outer.getBottom(),false));
+   g.fillRoundedRectangle(outer,5.0f);
+   auto bezel=outer.reduced(2.0f);
+   g.setColour(juce::Colour(0xff03070a));
+   g.drawRoundedRectangle(bezel,3.5f,1.0f);
+   auto glass=bezel.reduced(2.0f);
+   if(image.isValid())g.drawImageWithin(image,juce::roundToInt(glass.getX()),juce::roundToInt(glass.getY()),
+       juce::roundToInt(glass.getWidth()),juce::roundToInt(glass.getHeight()),juce::RectanglePlacement::stretchToFit);
+   else{g.setColour(juce::Colour(0xff07131c));g.fillRoundedRectangle(glass,2.0f);}
+   g.setColour(juce::Colour(0x6678dfff));
+   g.drawRoundedRectangle(glass.reduced(0.5f),2.0f,0.8f);
    juce::Label::paint(g);
   }
  private: juce::Image image;

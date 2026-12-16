@@ -32,3 +32,10 @@ The six dial images, DU button, D buttons, MK buttons, left/right BPM arrows, BP
 - Clearing the display is visual only: it does not unload the track, stop playback, delete audio, or remove stem data.
 - Right-click again restores the waveform display.
 \n## Volume pass — Stage 1\n- Implemented entirely in the existing JUCE paint path; no OpenGL/Vulkan context, external runtime, or new audio-thread work is introduced.\n- Six rotary controls share one renderer and retain their existing slider bounds, APVTS attachments, range mapping, mouse interaction, and exact-value editor.\n- The image face is clipped to a circular inset and remains stationary; only the value indicator moves.\n- Next visual pass: physically raised D/MK/arrow/DU button treatment and deeper display bezels, followed by a full host-resize and FL Studio visual check.\n- True mesh-based 3D requires authored/exported model assets and a separately validated rendering strategy; it is not represented as complete by this pass.\n
+
+## Volume pass — Stage 2
+- D/MK and BPM arrow image buttons now sit on a shaded metal plate with a cast shadow and inset rim; their existing image states and callbacks remain intact.
+- DU uses the same raised button renderer while retaining its existing menu callback.
+- BPM displays now have a metal housing, recessed glass and inner highlight while keeping editable BPM text and tempo updates.
+- Deck A/B waveform panels now have a deeper machined bezel and recessed glass layer; waveform drawing, seek/scratch and visual-only clear/restore behavior are preserved.
+- No new graphics context or audio processing path was introduced. This is a 2.5D treatment, not mesh-based 3D.
