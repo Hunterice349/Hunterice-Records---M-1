@@ -67,30 +67,32 @@ KeyResult detectKey(const juce::AudioBuffer<float>& audio, double sampleRate) {
     for(int f=0;f<frameCount;++f) {
         std::fill(frame.begin(),frame.end(),0.0f);
         const int offset=juce::jlimit(0,lastOffset,static_cast<int>(std::lround(frameStride*f)));
-        for(int i=0;i<fftSize;++i) {
-            float sample=0.0f;
-            for(int c=0;c<channelCount;++c) sample+=audio.getSample(c,offset+i);
-            sample/=static_cast<float>(channelCount);
-            frame[static_cast<size_t>(i)]=sample;
+        // Analyse channels independently before combining chroma. Averaging
+        // stereo waveforms first can cancel valid musical content when the
+        // channels have opposite polarity or a strong phase offset.
+        double frameEnergy=0.0;
+        for(int c=0;c<channelCount;++c) {
+            std::fill(frame.begin(),frame.end(),0.0f);
+            for(int i=0;i<fftSize;++i)
+                frame[static_cast<size_t>(i)]=audio.getSample(c,offset+i);
+            window.multiplyWithWindowingTable(frame.data(),fftSize);
+            fft.performFrequencyOnlyForwardTransform(frame.data());
+            for(int bin=2;bin<fftSize/2;++bin) {
+                const double frequency=static_cast<double>(bin)*sampleRate/fftSize;
+                if(frequency<55.0 || frequency>2100.0) continue;
+                const double magnitude=frame[static_cast<size_t>(bin)];
+                if(!std::isfinite(magnitude) || magnitude<=1.0e-8) continue;
+                const double midi=69.0+12.0*std::log2(frequency/440.0);
+                const int nearest=static_cast<int>(std::lround(midi));
+                const double cents=std::abs(midi-nearest);
+                if(cents>0.48) continue;
+                const int pitchClass=(nearest%12+12)%12;
+                const double weight=std::sqrt(magnitude);
+                chroma[static_cast<size_t>(pitchClass)]+=weight;
+                frameEnergy+=weight;
+            }
         }
-        window.multiplyWithWindowingTable(frame.data(),fftSize);
-        fft.performFrequencyOnlyForwardTransform(frame.data());
-        double energy=0.0;
-        for(int bin=2;bin<fftSize/2;++bin) {
-            const double frequency=static_cast<double>(bin)*sampleRate/fftSize;
-            if(frequency<55.0 || frequency>2100.0) continue;
-            const double magnitude=frame[static_cast<size_t>(bin)];
-            if(!std::isfinite(magnitude) || magnitude<=1.0e-8) continue;
-            const double midi=69.0+12.0*std::log2(frequency/440.0);
-            const int nearest=static_cast<int>(std::lround(midi));
-            const double cents=std::abs(midi-nearest);
-            if(cents>0.48) continue;
-            const int pitchClass=(nearest%12+12)%12;
-            const double weight=std::sqrt(magnitude);
-            chroma[static_cast<size_t>(pitchClass)]+=weight;
-            energy+=weight;
-        }
-        if(energy>1.0e-6) ++usefulFrames;
+        if(frameEnergy>1.0e-6) ++usefulFrames;
     }
 
     const double total=std::accumulate(chroma.begin(),chroma.end(),0.0);
