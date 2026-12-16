@@ -360,6 +360,18 @@ void testPitchShifterTransitionClickSafety() {
           "Pitch shifter transition steps remain close to steady-state steps");
 }
 
+void testTransportTimestampSanitization() {
+    check(m1::scratch::sanitizeTransportTime(12.5, 4.0) == 12.5,
+          "Finite host transport timestamp is preserved");
+    check(m1::scratch::sanitizeTransportTime(std::numeric_limits<double>::quiet_NaN(), 4.0) == 4.0,
+          "NaN host timestamp falls back to the last valid transport time");
+    check(m1::scratch::sanitizeTransportTime(std::numeric_limits<double>::infinity(), 4.0) == 4.0,
+          "Infinite host timestamp falls back to the last valid transport time");
+    check(m1::scratch::sanitizeTransportTime(std::numeric_limits<double>::quiet_NaN(),
+                                             std::numeric_limits<double>::infinity()) == 0.0,
+          "Invalid host timestamp and fallback reset safely to zero");
+}
+
 void testScratchReversePlayback() {
     juce::AudioBuffer<float> ramp(1, 4);
     for (int i = 0; i < 4; ++i)
@@ -395,6 +407,7 @@ int main() {
     testBpm();
     testMatchKey();
     testBpmBoundaries();
+    testTransportTimestampSanitization();
     testScratchReversePlayback();
     testPitchShifterRejectsNonFiniteControls();
     testPitchShifterScratchTransition();
