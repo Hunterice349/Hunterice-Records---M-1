@@ -32,6 +32,18 @@ inline double sanitizeScratchVelocity(double velocity, double sensitivity) noexc
     return juce::jlimit(-6.0, 6.0, velocity * sensitivity);
 }
 
+// Detect host seeks, loop wraps and other transport jumps without
+// treating normal block-to-block clock movement as a discontinuity.
+inline bool isTransportDiscontinuity(double currentTime,
+                                     double expectedTime,
+                                     double tolerance) noexcept
+{
+    if (!std::isfinite(currentTime) || !std::isfinite(expectedTime) ||
+        !std::isfinite(tolerance) || tolerance < 0.0)
+        return true;
+    return std::abs(currentTime - expectedTime) > tolerance;
+}
+
 inline double wrapSamplePosition(double position, int sampleCount) noexcept
 {
     if (sampleCount <= 0 || !std::isfinite(position))
