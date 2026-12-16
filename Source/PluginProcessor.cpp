@@ -131,10 +131,11 @@ public:
   if(!stream->openedOk()){
    cleanup();finish(false,"Could not create the temporary source WAV.");return jobHasFinished;
   }
-  std::unique_ptr<juce::AudioFormatWriter> writer(
-      wavFormat.createWriterFor(stream.get(),source->rate,2,24,{},0));
-  if(writer)
-   stream.release(); // JUCE's writer takes ownership of the stream on success.
+  auto writer=wavFormat.createWriterFor(
+      stream,juce::AudioFormatWriterOptions{}
+                 .withSampleRate(source->rate)
+                 .withNumChannels(2)
+                 .withBitsPerSample(24));
   if(!writer){
    cleanup();finish(false,"Could not initialise the temporary WAV writer.");return jobHasFinished;
   }
