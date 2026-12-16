@@ -1,9 +1,10 @@
 # Hunterice Records M-1
 
-M-1 is an **audio instrument**, not an insert-only effect. It is designed around two symmetrical decks for loading and combining two audio files into mashups and DJ mixes.
+M-1 is a VST3 audio instrument for building mashups and DJ-style mixes from two independent audio decks. Each deck can load and play a source file; the stereo output combines both decks.
 
 ## Build
-The original artwork is kept in `Hunterice Records - M-1.rar`. Generate compact runtime artwork before configuring:
+
+The project uses JUCE 8.0.10 through CMake FetchContent. VST3 is built on Windows and Linux; AU is additionally enabled on macOS when `M1_BUILD_AU` is enabled.
 
 ```bash
 python -m pip install Pillow
@@ -12,39 +13,59 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --target HuntericeRecordsM1_VST3
 ```
 
-JUCE 8.0.10 is fetched by CMake. macOS also builds AU for Logic Pro.
+The cross-platform GitHub Actions workflow builds the VST3 target on Windows and Linux, runs the offline DU-helper tests, and runs the deterministic DSP test executable. A successful CI build does not by itself prove runtime compatibility in every DAW.
 
-## Foundation implemented
-- VST3 instrument with stereo output and no audio input bus.
-- Two independent audio-file decks; supported decoders depend on JUCE/platform codec support.
-- Background-thread file decoding, 8–96 kHz source rates and a five-minute per-deck import cap.
-- DAW-transport playback, waveform displays and seek.
-- Independent MIX/PAN with 25 ms smoothing.
-- APVTS state and source-file path restoration.
+## Implemented functionality
 
-## Match Key validation branch
-The `feature/m1-match-key` branch adds background chroma-based key estimation for both decks and a real-time duration-preserving pitch-shift stage for matching their detected tonic. This is an initial DSP implementation, not yet a release claim: detection accuracy and audible quality still require musical test material and DAW listening. The pitch shifter is bounded to safe delay memory and processes oversized host blocks in fixed-size chunks without allocating on the audio thread; the shifter advances only through the active samples of each final or full chunk.
+### Dual decks and playback
+- Two independent audio decks (A and B).
+- File import through the editor and waveform drag-and-drop targets.
+- Background-thread decoding; supported formats depend on JUCE and the platform codecs.
+- Source sample rates from 8 to 96 kHz and a maximum import duration of five minutes per deck.
+- Waveform displays, seeking, and a playhead that follows the host transport.
+- Independent deck MIX and PAN controls with smoothing.
+- Project-state storage for parameter values, source paths, target BPM values, stem-folder paths, and editor dimensions. Audio files and stem files remain external and must still be available at their saved paths.
 
-## BPM implementation branch
-The BPM stage adds per-deck onset-envelope tempo estimation during background file import, independent target-tempo controls, and tempo-ratio playback with inverse pitch compensation. Tempo detection can be ambiguous on sparse, rubato, or heavily syncopated material; its accuracy and audible quality of large tempo shifts require musical and DAW validation. The tempo ratio is bounded to 0.25x–4.0x and no analysis allocation occurs in the audio callback.
+### Tempo and key tools
+- BPM estimation runs during background audio import. Each deck has an independent target-BPM control; playback ratio is bounded from 0.25x to 4.0x.
+- Match Key performs background chroma/key analysis of both decks and applies a global semitone shift to the selected deck.
+- The pitch-shift stage is designed to preserve duration and uses bounded internal delay memory without allocating in the audio callback.
 
-## Remaining DSP stages
-Granular SCRATCH and DU stem separation remain staged for subsequent development. DU Demucs-class separation requires an optional separately versioned model/resource and cannot be treated as a small built-in feature. No fake AI processing is presented as complete. A Demucs-class model cannot fit inside a 2 MB plugin binary; it must be an optional separately versioned model/resource.
+These are initial DSP implementations. BPM estimates can be ambiguous on sparse, rubato, or heavily syncopated material. Key detection and pitch-shift quality, especially on complex or polyphonic material and at large shifts, still need listening validation with varied musical sources.
 
-The plugin binary is targeted to be small, but the 2 MB goal must be measured on actual release builds. The artwork is optimized to roughly 0.6 MB before embedding. VST3 covers FL Studio, Ableton, Cubase, Reaper and many others. Logic Pro requires AU. AAX requires the Avid SDK and separate validation and is not included.
+### Scratch
+- Waveform mouse-drag interaction can temporarily take over a deck's playback head.
+- Drag direction and speed control reverse/forward playback; the Scratch sensitivity control scales the response.
+- The playback head is handed back to normal transport playback when the gesture ends.
 
-BPM validation: this branch contains the first integrated tempo-analysis and tempo-control implementation; release status remains subject to successful CI and audio/DAW validation.
+Scratch is implemented in the audio engine and editor interaction. Its feel and stability still need hands-on testing in the target DAWs.
 
+### DU stem separation
+- The DU action can separate either deck into Drums, Bass, Other, and Vocals.
+- Separation runs offline through the bundled Python helper and a locally installed Demucs/htdemucs environment.
+- The user must supply the local `htdemucs` checkpoint (`955717e8-8726e21a.th`) and have Python with Demucs available. The helper deliberately does not download model weights.
+- The four output stems are validated and published together; the editor then loads them into the selected deck.
+- A four-stem mixer provides independent Gain, Mute, and Solo controls for each stem.
+- DU jobs support cancellation and stale-source checks so results from an old deck source are not attached to a replacement track.
 
-## BPM / Match Key integration update
-- Fixed the async deck-load completion callback capture that blocked the previous Windows and Linux builds.
-- Editor dimensions are now stored in processor state and restored when the editor is reopened or the project state is recalled.
-- Match Key now compares both analysed chroma distributions across candidate semitone shifts, rather than relying only on the two detected tonic labels. This remains a global deck transposition; it is not the later full-track morph/remix engine.
-- This integration is awaiting CI and listening validation.
+The Demucs model and Python environment are external dependencies; they are not embedded in the small VST3 binary. DU is therefore not a self-contained, one-click offline feature on a fresh machine. The model must be installed locally first.
 
+### Processing and safety
+- The audio callback processes oversized host blocks in bounded chunks and avoids allocating audio buffers in the callback.
+- Deck imports, key analysis, stem loading, and DU separation run on worker threads.
+- Asynchronous operations check cancellation and/or source identity before publishing results.
+- The output path includes a master peak-control stage.
 
-## Deck interaction update
-- Added per-deck audio-file drag-and-drop targets on the waveform displays, with a visual drop highlight and asynchronous import.
-- Added a transport-following vertical playhead to each deck waveform; it uses the deck's current source position, including tempo-ratio playback and seeking.
-- Added tactile pressed-state feedback to the existing text controls and refined the Color/Scratch dial footprint and DU control placement.
-- The DAW's internal browser drag source still requires host-specific validation in FL Studio; external file drag-and-drop support alone does not prove that every DAW browser forwards file drops to plug-ins.
+## Validation status and known limitations
+
+- Latest recorded cross-platform build: **Build #190**, Windows and Linux successful. It built the VST3 target, ran DU helper validation/tests, and ran the deterministic DSP tests.
+- CI success confirms compilation and the automated tests that are part of the workflow; it is not a substitute for listening tests or loading the plugin in FL Studio, Ableton Live, Cubase, Reaper, or Logic Pro.
+- FL Studio runtime behavior, DAW-specific browser drag-and-drop, transport behavior across hosts, and the tactile feel of Scratch still require hands-on host validation.
+- Match Key and BPM quality need musical listening tests across different genres and source material.
+- DU requires the external Python/Demucs installation and local checkpoint described above.
+- The release binary size has not yet been measured and recorded here. The project should be checked against the intended 5–10 MB target using the packaged release artifact, not inferred from source or artwork size.
+- AAX is not included; it requires the Avid SDK and separate validation.
+
+## Current development principle
+
+Changes should remain narrowly scoped, preserve the working audio architecture, and be followed by the Windows/Linux CI workflow. A compiled build is reported separately from DAW runtime validation.
