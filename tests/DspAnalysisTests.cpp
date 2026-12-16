@@ -235,8 +235,19 @@ void testPitchShifterFrequencyAccuracy() {
             audio.setSample(1, i, -sample);
         }
 
-        for (int start = 0; start < sampleCount; start += blockSize)
-            shifter.process(audio, juce::jmin(blockSize, sampleCount - start));
+        // process() receives one JUCE audio block at a time; it always starts
+        // at sample zero of the supplied buffer. Use a real block buffer here
+        // rather than repeatedly processing the first 512 samples of the
+        // full-track buffer (which would leave the analysed tail unshifted).
+        juce::AudioBuffer<float> block(2, blockSize);
+        for (int start = 0; start < sampleCount; start += blockSize) {
+            const int count = juce::jmin(blockSize, sampleCount - start);
+            block.copyFrom(0, 0, audio, 0, start, count);
+            block.copyFrom(1, 0, audio, 1, start, count);
+            shifter.process(block, count);
+            audio.copyFrom(0, start, block, 0, 0, count);
+            audio.copyFrom(1, start, block, 1, 0, count);
+        }
 
         const int analysisStart = static_cast<int>(sr * 0.6);
         const int analysisEnd = static_cast<int>(sr * 2.8);
