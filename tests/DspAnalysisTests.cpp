@@ -83,6 +83,16 @@ void testBpm() {
               "BPM " + std::to_string(static_cast<int>(expected)) + " within 2% (30s)");
     }
 
+    // BPM analysis must remain stable for stereo files with opposite polarity.
+    auto stereoSource = makeRhythm(128.0, 30.0);
+    juce::AudioBuffer<float> antiPhaseStereo(2, stereoSource.getNumSamples());
+    antiPhaseStereo.copyFrom(0, 0, stereoSource, 0, 0, stereoSource.getNumSamples());
+    antiPhaseStereo.copyFrom(1, 0, stereoSource, 0, 0, stereoSource.getNumSamples());
+    antiPhaseStereo.applyGain(1, 0, antiPhaseStereo.getNumSamples(), -1.0f);
+    const auto stereoResult = m1::detectBpm(antiPhaseStereo, sr);
+    check(stereoResult.valid() && std::abs(stereoResult.bpm - 128.0) <= 128.0 * 0.02,
+          "BPM remains correct for opposite-polarity stereo audio");
+
     auto fastAudio = makeRhythm(180.0, 120.0);
     const auto fastResult = m1::detectBpm(fastAudio, sr);
     std::cout << "INFO: BPM expected=180 detected=" << fastResult.bpm << " confidence=" << fastResult.confidence << "\\n";
