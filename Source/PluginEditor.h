@@ -122,7 +122,7 @@ private:
  };
  class BpmDisplay:public juce::Label{
  public:
-  explicit BpmDisplay(juce::Image skin):image(std::move(skin)){
+  BpmDisplay(){
    setColour(juce::Label::backgroundColourId,juce::Colours::transparentBlack);
   }
   void paint(juce::Graphics&g)override{
@@ -137,14 +137,14 @@ private:
    g.setColour(juce::Colour(0xff03070a));
    g.drawRoundedRectangle(bezel,3.5f,1.0f);
    auto glass=bezel.reduced(2.0f);
-   if(image.isValid())g.drawImageWithin(image,juce::roundToInt(glass.getX()),juce::roundToInt(glass.getY()),
-       juce::roundToInt(glass.getWidth()),juce::roundToInt(glass.getHeight()),juce::RectanglePlacement::stretchToFit);
-   else{g.setColour(juce::Colour(0xff07131c));g.fillRoundedRectangle(glass,2.0f);}
+   g.setGradientFill(juce::ColourGradient(
+       juce::Colour(0xff101d29),glass.getX(),glass.getY(),
+       juce::Colour(0xff050b12),glass.getRight(),glass.getBottom(),false));
+   g.fillRoundedRectangle(glass,2.0f);
    g.setColour(juce::Colour(0x6678dfff));
    g.drawRoundedRectangle(glass.reduced(0.5f),2.0f,0.8f);
    juce::Label::paint(g);
   }
- private: juce::Image image;
  };
  class Wave:public juce::Component,public juce::FileDragAndDropTarget{
  public:

@@ -13,17 +13,17 @@ float readSample(const juce::AudioBuffer<float>& b,int c,double p) noexcept {
 }
 class M1Import final:public juce::ThreadPoolJob{
 public:
- M1Import(HuntericeRecordsM1AudioProcessor&p,int i,juce::File f,std::function<void(bool,juce::String)> cb)
-  :ThreadPoolJob("M-1 import"),owner(p),index(i),file(std::move(f)),done(std::move(cb)){}
+ M1Import(HuntericeRecordsM1AudioProcessor&p,int i,juce::File f,std::uint64_t revision,std::function<void(bool,juce::String)> cb)
+  :ThreadPoolJob("M-1 import"),owner(p),index(i),file(std::move(f)),deckRevision(revision),done(std::move(cb)){}
  JobStatus runJob() override {
   juce::String e;
-  const bool ok=!shouldExit()&&owner.loadTrack(index,file,e,[this]{return shouldExit();});
+  const bool ok=!shouldExit()&&owner.loadTrack(index,file,e,[this]{return shouldExit()||owner.getTrackRevision(index)!=deckRevision;});
   if(!ok&&e.isEmpty())e="Import cancelled.";
   if(done){auto cb=done;juce::MessageManager::callAsync([cb,ok,e]{cb(ok,e);});}
   return jobHasFinished;
  }
 private:
- HuntericeRecordsM1AudioProcessor&owner;int index;juce::File file;std::function<void(bool,juce::String)>done;
+ HuntericeRecordsM1AudioProcessor&owner;int index;juce::File file;std::uint64_t deckRevision;std::function<void(bool,juce::String)>done;
 };
 }
 
@@ -631,6 +631,30 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
 }
 
 std::shared_ptr<const HuntericeRecordsM1AudioProcessor::Track> HuntericeRecordsM1AudioProcessor::getTrack(int i)const{if(i<0||i>1)return nullptr;return i==0?std::atomic_load(&a):std::atomic_load(&b);}
+std::uint64_t HuntericeRecordsM1AudioProcessor::getTrackRevision(int i)const noexcept{
+ return i<0||i>1?0:trackRevision[static_cast<size_t>(i)].load(std::memory_order_acquire);
+}
+void HuntericeRecordsM1AudioProcessor::clearTrack(int i){
+ if(i<0||i>1)return;
+ trackRevision[static_cast<size_t>(i)].fetch_add(1,std::memory_order_acq_rel);
+ auto old=i==0?std::atomic_exchange(&a,std::shared_ptr<Track>{})
+              :std::atomic_exchange(&b,std::shared_ptr<Track>{});
+ auto oldStems=i==0?std::atomic_exchange(&stemsA,std::shared_ptr<const StemSet>{})
+                    :std::atomic_exchange(&stemsB,std::shared_ptr<const StemSet>{});
+ if(old||oldStems){
+  std::lock_guard<std::mutex> lock(retiredMutex);
+  if(old)retired.push_back(std::move(old));
+  if(oldStems)retiredStemSets.push_back(std::move(oldStems));
+ }
+ (i==0?bpmA:bpmB).store(120.0);
+ (i==0?detectedBpmA:detectedBpmB).store(120.0);
+ (i==0?seekA:seekB).store(0.0);
+ (i==0?scratchActiveA:scratchActiveB).store(false,std::memory_order_release);
+ (i==0?scratchVelocityA:scratchVelocityB).store(0.0);
+ (i==0?deckRevisionA:deckRevisionB).fetch_add(1,std::memory_order_release);
+ (i==0?keyA:keyB).store(-1);
+ (i==0?pitchShiftA:pitchShiftB).store(0.0f);
+}
 std::shared_ptr<const HuntericeRecordsM1AudioProcessor::StemSet> HuntericeRecordsM1AudioProcessor::getStemSet(int i)const{return i==0?std::atomic_load(&stemsA):(i==1?std::atomic_load(&stemsB):nullptr);}
 void HuntericeRecordsM1AudioProcessor::installStemSet(int i,std::shared_ptr<const StemSet> set){
  if(i<0||i>1)return;
@@ -643,7 +667,11 @@ void HuntericeRecordsM1AudioProcessor::loadStemSetAsync(int i,const juce::File& 
  if(!source){if(cb)cb(false,"Load audio into the selected deck before loading stems.");return;}
  imports.addJob(new M1StemImport(*this,i,folder,source,std::move(cb)),true);
 }
-void HuntericeRecordsM1AudioProcessor::loadTrackAsync(int i,const juce::File&f,std::function<void(bool,juce::String)>cb){imports.addJob(new M1Import(*this,i,f,std::move(cb)),true);}
+void HuntericeRecordsM1AudioProcessor::loadTrackAsync(int i,const juce::File&f,std::function<void(bool,juce::String)>cb){
+ if(i<0||i>1){if(cb)cb(false,"Invalid deck selection.");return;}
+ const auto revision=trackRevision[static_cast<size_t>(i)].fetch_add(1,std::memory_order_acq_rel)+1;
+ imports.addJob(new M1Import(*this,i,f,revision,std::move(cb)),true);
+}
 void HuntericeRecordsM1AudioProcessor::separateTrackAsync(
  int deck,const juce::File& modelDirectory,const juce::File& outputDirectory,
  std::function<void(bool,juce::String)> callback){

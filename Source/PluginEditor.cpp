@@ -26,8 +26,8 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   panB(image(M1Assets::KnobPanB_png,M1Assets::KnobPanB_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),5),
   waveA(p,0,image(M1Assets::WaveA_png,M1Assets::WaveA_pngSize)),
   waveB(p,1,image(M1Assets::WaveB_png,M1Assets::WaveB_pngSize)),
-  bpmA(image(M1Assets::BpmScreen_png,M1Assets::BpmScreen_pngSize)),
-  bpmB(image(M1Assets::BpmScreen_png,M1Assets::BpmScreen_pngSize)){
+  bpmA(),
+  bpmB(){
  const auto appData=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
      .getChildFile("Hunterice Records").getChildFile("M-1");
  const auto savedModelDirectory=proc.parameters.state.getProperty("duModelDirectory").toString();
@@ -295,8 +295,20 @@ void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
 }
 void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseDown(const juce::MouseEvent&e){
  if(e.mods.isPopupMenu()){
-  displayCleared=!displayCleared;
-  repaint();
+  juce::PopupMenu menu;
+  menu.addItem(1,displayCleared?"Restore waveform display":"Clear waveform display");
+  menu.addSeparator();
+  menu.addItem(2,"Remove loaded sample from this deck",proc.getTrack(index)!=nullptr);
+  juce::Component::SafePointer<Wave> safe(this);
+  menu.showMenuAsync(juce::PopupMenu::Options(),[safe](int result){
+   if(!safe)return;
+   if(result==1){safe->displayCleared=!safe->displayCleared;safe->repaint();}
+   else if(result==2){
+    safe->proc.clearTrack(safe->index);
+    safe->displayCleared=false;
+    safe->repaint();
+   }
+  });
   return;
  }
  auto t=proc.getTrack(index);
@@ -574,7 +586,7 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
     safe->statusText("DU STEM LOAD CANCELLED — deck source changed.");
     return;
    }
-   if(loaded){safe->statusText("DU READY — "+message);safe->showStemPanel(deck);}
+   if(loaded)safe->statusText("DU READY — "+message+" | Open the stem mixer when needed.");
    else safe->statusText("DU STEM LOAD FAILED — "+error);
   });
  });

@@ -26,6 +26,8 @@ public:
  void getStateInformation(juce::MemoryBlock&) override; void setStateInformation(const void*,int) override;
  juce::AudioProcessorValueTreeState parameters;
  void loadTrackAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
+ void clearTrack(int);
+ std::uint64_t getTrackRevision(int) const noexcept;
  bool loadTrack(int,const juce::File&,juce::String&,const std::function<bool()>& shouldCancel = {});
  std::shared_ptr<const Track> getTrack(int) const;
  std::shared_ptr<const StemSet> getStemSet(int) const;
@@ -50,6 +52,7 @@ private:
  void restorePath(int,juce::String,double targetBpm=0.0,juce::String stemPath={});
  void applyMatchKey(int,const m1::KeyResult&,const m1::KeyResult&);
  std::shared_ptr<Track> a,b;
+ std::array<std::atomic<std::uint64_t>,2> trackRevision{};
  std::shared_ptr<const StemSet> stemsA,stemsB;
  std::vector<std::shared_ptr<Track>> retired;
  std::vector<std::shared_ptr<const StemSet>> retiredStemSets;
