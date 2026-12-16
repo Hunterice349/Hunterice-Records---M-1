@@ -384,6 +384,29 @@ void testPitchShifterTransitionClickSafety() {
           "Pitch shifter transition steps remain close to steady-state steps");
 }
 
+void testSeekOffsetReanchoring() {
+    constexpr double sourcePosition = 37.25;
+    constexpr double anchorTime = 12.5;
+    constexpr double oldRatio = 1.25;
+    constexpr double newRatio = 0.8;
+    const double oldOffset = m1::scratch::seekOffsetForPosition(
+        sourcePosition, anchorTime, oldRatio);
+    const double recoveredBefore = anchorTime * oldRatio + oldOffset;
+    const double newOffset = m1::scratch::seekOffsetForPosition(
+        recoveredBefore, anchorTime, newRatio);
+    const double recoveredAfter = anchorTime * newRatio + newOffset;
+    check(std::abs(recoveredBefore - sourcePosition) < 1.0e-12,
+          "Seek offset reconstructs the original source position");
+    check(std::abs(recoveredAfter - sourcePosition) < 1.0e-12,
+          "Changing BPM ratio preserves the deck source position");
+    check(m1::scratch::seekOffsetForPosition(
+              std::numeric_limits<double>::quiet_NaN(), anchorTime, newRatio) == 0.0,
+          "Seek offset rejects a non-finite source position");
+    check(m1::scratch::seekOffsetForPosition(
+              sourcePosition, anchorTime, 0.0) == 0.0,
+          "Seek offset rejects a non-positive playback ratio");
+}
+
 void testTransportDiscontinuityDetection() {
     constexpr double tolerance = 0.05;
     check(!m1::scratch::isTransportDiscontinuity(1.0, 1.0, tolerance),
@@ -474,6 +497,7 @@ int main() {
     testBpmBoundaries();
     testTransportTimestampSanitization();
     testTransportDiscontinuityDetection();
+    testSeekOffsetReanchoring();
     testScratchInputSanitization();
     testScratchReversePlayback();
     testPitchShifterRejectsNonFiniteControls();
