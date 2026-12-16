@@ -28,6 +28,15 @@ class DUValidationTests(unittest.TestCase):
             self.make_wav(path)
             self.assertEqual(validate_wav(path), (2, 44100, 128))
 
+    def test_reports_missing_runtime_packages(self):
+        with patch("m1_du.importlib.util.find_spec", side_effect=lambda name: None if name == "demucs" else object()):
+            with self.assertRaisesRegex(SeparationError, "missing required package.*demucs"):
+                validate_runtime_dependencies()
+
+    def test_accepts_complete_runtime_packages(self):
+        with patch("m1_du.importlib.util.find_spec", return_value=object()):
+            validate_runtime_dependencies()
+
     def test_rejects_missing_offline_checkpoint(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(SeparationError):
