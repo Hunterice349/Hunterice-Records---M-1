@@ -19,7 +19,12 @@ BpmResult detectBpm(const juce::AudioBuffer<float>& audio, double sampleRate) {
         double energy=0.0; int count=0;
         for(int c=0;c<channels;++c) {
             const auto* samples=audio.getReadPointer(c);
-            for(int i=start;i<end;++i) { const double v=samples[i]; energy+=v*v; ++count; }
+            for(int i=start;i<end;++i) {
+                // Imported audio is external input. Ignore non-finite samples so
+                // one damaged value cannot poison the entire RMS/onset envelope.
+                const double v=std::isfinite(samples[i])?static_cast<double>(samples[i]):0.0;
+                energy+=v*v; ++count;
+            }
         }
         const double rms=count>0?std::sqrt(energy/count):0.0;
         envelope[static_cast<size_t>(frame)]=static_cast<float>(std::max(0.0,rms-previousRms));
