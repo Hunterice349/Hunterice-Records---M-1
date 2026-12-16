@@ -100,9 +100,9 @@ private:
  public:
   explicit Dial(juce::Image i,juce::Image atlas,int index):image(std::move(i)),meshAtlas(std::move(atlas)),atlasIndex(index){
    setSliderStyle(RotaryHorizontalVerticalDrag);setTextBoxStyle(NoTextBox,false,0,0);setRange(0,1,.001);
-   // Use a complete 360-degree rotary travel rather than the previous 270-degree arc.
-   setRotaryParameters(-3.0f*juce::MathConstants<float>::quarterPi,
-                       3.0f*juce::MathConstants<float>::quarterPi,true);
+   // Standard 270-degree rotary travel: minimum left, maximum right.
+   setRotaryParameters(-1.5f*juce::MathConstants<float>::halfPi,
+                       1.5f*juce::MathConstants<float>::halfPi,true);
    valueEditor.setJustificationType(juce::Justification::centred);
    valueEditor.setColour(juce::Label::backgroundColourId,juce::Colour(0xee101820));
    valueEditor.setColour(juce::Label::textColourId,juce::Colours::white);
