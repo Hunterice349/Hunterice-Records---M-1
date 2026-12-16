@@ -73,6 +73,41 @@ juce::AudioBuffer<float> makeScale(const std::vector<std::pair<double, double>>&
     return audio;
 }
 
+void testSharedDurationAlignment() {
+    const double ratioA = m1::alignedPlaybackRatio(0, 60.0, 120.0, 120.0,
+                                                    90.0, 120.0, 120.0);
+    const double ratioB = m1::alignedPlaybackRatio(1, 60.0, 120.0, 120.0,
+                                                    90.0, 120.0, 120.0);
+    const double renderedA = 60.0 / ratioA;
+    const double renderedB = 90.0 / ratioB;
+    check(std::abs(renderedA - renderedB) < 1.0e-9,
+          "Two loaded decks are stretched to exactly the same common duration");
+    check(std::abs(renderedA - 75.0) < 1.0e-9,
+          "Common duration follows the average of both BPM target durations");
+
+    const double changedA = m1::alignedPlaybackRatio(0, 60.0, 150.0, 120.0,
+                                                      90.0, 120.0, 120.0);
+    const double changedB = m1::alignedPlaybackRatio(1, 60.0, 150.0, 120.0,
+                                                      90.0, 120.0, 120.0);
+    check(std::abs(60.0 / changedA - 90.0 / changedB) < 1.0e-9,
+          "Changing either deck BPM keeps both output durations aligned");
+    check(std::abs(60.0 / changedA - 69.0) < 1.0e-9,
+          "Changing a BPM target updates the shared playback duration");
+
+    const double singleDeck = m1::alignedPlaybackRatio(0, 60.0, 180.0, 120.0,
+                                                        0.0, 120.0, 120.0);
+    check(std::abs(singleDeck - 1.5) < 1.0e-9,
+          "Single-deck playback retains ordinary target-BPM behavior");
+
+    const double extremeA = m1::alignedPlaybackRatio(0, 1.0, 120.0, 120.0,
+                                                      1000.0, 120.0, 120.0);
+    const double extremeB = m1::alignedPlaybackRatio(1, 1.0, 120.0, 120.0,
+                                                      1000.0, 120.0, 120.0);
+    check(extremeA >= 0.25 && extremeA <= 4.0 &&
+          extremeB >= 0.25 && extremeB <= 4.0,
+          "Extreme source-length differences stay within safe playback-rate limits");
+}
+
 void testBpm() {
     const std::vector<double> tempos{60.0, 75.0, 90.0, 100.0, 120.0, 128.0, 140.0, 160.0, 200.0};
     for (double expected : tempos) {
@@ -560,6 +595,7 @@ void testPitchShifterNonFiniteInputAndBlockStress() {
 }
 
 int main() {
+    testSharedDurationAlignment();
     testBpm();
     testBpmRejectsNonFiniteSamples();
     testMatchKey();
