@@ -18,7 +18,6 @@ set(M1_CHASSIS_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Chassis")
 set(M1_GENERATED_ASSETS "${CMAKE_CURRENT_BINARY_DIR}/m1_chassis_assets")
 file(MAKE_DIRECTORY "${M1_GENERATED_ASSETS}")
 configure_file("${M1_CHASSIS_ASSETS}/M1_chassis_front.webp" "${M1_GENERATED_ASSETS}/M1Chassis.webp" COPYONLY)
-configure_file("${M1_CHASSIS_ASSETS}/Крутилки.png" "${M1_GENERATED_ASSETS}/M1Knob.png" COPYONLY)
 configure_file("${M1_CHASSIS_ASSETS}/D.png" "${M1_GENERATED_ASSETS}/ButtonD.png" COPYONLY)
 configure_file("${M1_CHASSIS_ASSETS}/MK.png" "${M1_GENERATED_ASSETS}/ButtonMK.png" COPYONLY)
 configure_file("${M1_CHASSIS_ASSETS}/DU.png" "${M1_GENERATED_ASSETS}/ButtonDU.png" COPYONLY)
@@ -29,7 +28,6 @@ configure_file("${M1_CHASSIS_ASSETS}/BPM меньше стрелка.png" "${M1_
 configure_file("${M1_CHASSIS_ASSETS}/BPM больше стрелка.png" "${M1_GENERATED_ASSETS}/ArrowUp.png" COPYONLY)
 juce_add_binary_data(M1Assets NAMESPACE M1Assets SOURCES
   "${M1_GENERATED_ASSETS}/M1Chassis.webp"
-  "${M1_GENERATED_ASSETS}/M1Knob.png"
   "${M1_GENERATED_ASSETS}/ButtonD.png"
   "${M1_GENERATED_ASSETS}/ButtonMK.png"
   "${M1_GENERATED_ASSETS}/ButtonDU.png"
