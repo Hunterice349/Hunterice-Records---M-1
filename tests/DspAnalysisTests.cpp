@@ -513,6 +513,52 @@ void testBpmBoundaries() {
     }
 }
 
+
+void testPitchShifterNonFiniteInputAndBlockStress() {
+    const std::array<int, 7> blockSizes{{1, 17, 64, 127, 256, 512, 1024}};
+    const std::array<float, 5> shifts{{0.0f, 7.0f, -7.0f, 12.0f, -24.0f}};
+    int scenario = 0;
+    for (const int blockSize : blockSizes) {
+        for (const float semitones : shifts) {
+            m1::PitchShifter shifter;
+            shifter.prepare(sr, blockSize);
+            shifter.setSemitones(semitones);
+            juce::AudioBuffer<float> block(2, blockSize);
+            int sampleIndex = 0;
+            bool finite = true;
+            float peak = 0.0f;
+            for (int pass = 0; pass < 24; ++pass) {
+                for (int i = 0; i < blockSize; ++i, ++sampleIndex) {
+                    const float sample = 0.25f * std::sin(
+                        juce::MathConstants<float>::twoPi * 330.0f *
+                        static_cast<float>(sampleIndex) / static_cast<float>(sr));
+                    block.setSample(0, i, sample);
+                    block.setSample(1, i, -sample);
+                }
+                if (pass == 5 && blockSize > 1)
+                    block.setSample(0, blockSize / 2, std::numeric_limits<float>::quiet_NaN());
+                if (pass == 11 && blockSize > 2)
+                    block.setSample(1, blockSize / 3, std::numeric_limits<float>::infinity());
+                shifter.process(block, blockSize);
+                for (int i = 0; i < blockSize; ++i) {
+                    const float left = block.getSample(0, i);
+                    const float right = block.getSample(1, i);
+                    finite = finite && std::isfinite(left) && std::isfinite(right);
+                    if (std::isfinite(left)) peak = juce::jmax(peak, std::abs(left));
+                    if (std::isfinite(right)) peak = juce::jmax(peak, std::abs(right));
+                }
+            }
+            ++scenario;
+            check(finite, "Pitch shifter finite output for block " + std::to_string(blockSize) +
+                          " at " + std::to_string(static_cast<int>(semitones)) + " semitones");
+            check(peak < 2.0f, "Pitch shifter bounded peak for block " +
+                               std::to_string(blockSize) + " at " +
+                               std::to_string(static_cast<int>(semitones)) + " semitones");
+        }
+    }
+    check(scenario == 35, "All variable-block pitch stress scenarios executed");
+}
+
 int main() {
     testBpm();
     testBpmRejectsNonFiniteSamples();
@@ -528,6 +574,7 @@ int main() {
     testPitchShifterScratchTransition();
     testPitchShifterFrequencyAccuracy();
     testPitchShifterTransitionClickSafety();
+    testPitchShifterNonFiniteInputAndBlockStress();
     if (failures != 0) {
         std::cerr << failures << " DSP test(s) failed.\n";
         return 1;

@@ -200,9 +200,12 @@ void PitchShifter::process(juce::AudioBuffer<float>& buffer, int numSamples) noe
         if(std::abs(ratio-1.0f)<1.0e-5f) {
             for(int channel=0;channel<channels;++channel) {
                 const float input=buffer.getSample(channel,i);
+                const float safeInput=std::isfinite(input)?input:0.0f;
                 auto& ring=delay[static_cast<size_t>(channel)];
                 int& write=writePosition[static_cast<size_t>(channel)];
-                ring[static_cast<size_t>(write)]=std::isfinite(input)?input:0.0f;
+                ring[static_cast<size_t>(write)]=safeInput;
+                if(!std::isfinite(input))
+                    buffer.setSample(channel,i,0.0f);
                 write=(write+1)&(ringSize-1);
             }
             continue;
