@@ -597,8 +597,12 @@ void HuntericeRecordsM1AudioProcessorEditor::timerCallback(){
  proc.collectRetired();
  if(!bpmA.isBeingEdited())bpmA.setText(juce::String(proc.getBpm(0),1),juce::dontSendNotification);
  if(!bpmB.isBeingEdited())bpmB.setText(juce::String(proc.getBpm(1),1),juce::dontSendNotification);
- bpmA.setTooltip("Detected: "+juce::String(proc.getDetectedBpm(0),1)+" BPM | Target: "+juce::String(proc.getBpm(0),1)+" BPM");
- bpmB.setTooltip("Detected: "+juce::String(proc.getDetectedBpm(1),1)+" BPM | Target: "+juce::String(proc.getBpm(1),1)+" BPM");
+ const bool dawSync=proc.isHostBpmAvailable();
+ bpmA.setEditable(!dawSync,false,false);bpmB.setEditable(!dawSync,false,false);
+ downA.setEnabled(!dawSync);upA.setEnabled(!dawSync);downB.setEnabled(!dawSync);upB.setEnabled(!dawSync);
+ const auto syncLabel=dawSync?"DAW SYNC":"INTERNAL BPM";
+ bpmA.setTooltip(juce::String(syncLabel)+" | Detected: "+juce::String(proc.getDetectedBpm(0),1)+" BPM | Active: "+juce::String(proc.getBpm(0),1)+" BPM");
+ bpmB.setTooltip(juce::String(syncLabel)+" | Detected: "+juce::String(proc.getDetectedBpm(1),1)+" BPM | Active: "+juce::String(proc.getBpm(1),1)+" BPM");
  const auto* autoParam=proc.parameters.getRawParameterValue(selectedDeck==0?"dAutoA":"dAutoB");
  dSliders[0].setEnabled(autoParam==nullptr||autoParam->load()<0.5f);
  repaint();
