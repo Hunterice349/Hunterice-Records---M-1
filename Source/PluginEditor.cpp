@@ -377,8 +377,47 @@ void HuntericeRecordsM1AudioProcessorEditor::RackPanel::paint(juce::Graphics&g){
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::paint(juce::Graphics&g){
- g.fillAll(juce::Colours::black);
- if(chassis.isValid())g.drawImage(chassis,getLocalBounds().toFloat(),juce::RectanglePlacement::stretchToFit);
+ g.fillAll(juce::Colour(0xff070a0e));
+ const auto canvas=getLocalBounds().toFloat();
+ if(canvas.isEmpty())return;
+
+ // A single, scalable enclosure treatment sits behind the existing chassis
+ // artwork. It adds a physical lower shadow, machined perimeter and restrained
+ // top-edge reflection without changing any child bounds or hit targets.
+ const auto body=canvas.reduced(5.0f);
+ const auto shadow=body.translated(0.0f,5.0f);
+ g.setColour(juce::Colour(0xe0000000));
+ g.fillRoundedRectangle(shadow,9.0f);
+
+ g.setGradientFill(juce::ColourGradient(
+     juce::Colour(0xffaeb8bf),body.getX(),body.getY(),
+     juce::Colour(0xff171e25),body.getRight(),body.getBottom(),false));
+ g.fillRoundedRectangle(body,9.0f);
+
+ const auto artwork=body.reduced(2.5f);
+ if(chassis.isValid()){
+  g.saveState();
+  juce::Path clip;
+  clip.addRoundedRectangle(artwork,6.5f);
+  g.reduceClipRegion(clip);
+  g.drawImage(chassis,artwork,juce::RectanglePlacement::stretchToFit);
+  g.restoreState();
+ }
+
+ g.setColour(juce::Colour(0xff05080b));
+ g.drawRoundedRectangle(artwork,6.5f,1.1f);
+ auto innerLip=artwork.reduced(1.7f);
+ g.setColour(juce::Colour(0x667f9aa8));
+ g.drawRoundedRectangle(innerLip,5.0f,0.65f);
+
+ // Fine highlights are intentionally limited to the upper and lower rails;
+ // the supplied wood and black-metal surfaces remain visually unobstructed.
+ g.setColour(juce::Colour(0x557f9aa8));
+ g.drawLine(body.getX()+12.0f,body.getY()+1.2f,
+            body.getRight()-12.0f,body.getY()+1.2f,1.0f);
+ g.setColour(juce::Colour(0x77000000));
+ g.drawLine(body.getX()+12.0f,body.getBottom()-1.2f,
+            body.getRight()-12.0f,body.getBottom()-1.2f,1.2f);
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::resized(){

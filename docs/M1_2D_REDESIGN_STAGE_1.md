@@ -39,3 +39,10 @@ The six dial images, DU button, D buttons, MK buttons, left/right BPM arrows, BP
 - BPM displays now have a metal housing, recessed glass and inner highlight while keeping editable BPM text and tempo updates.
 - Deck A/B waveform panels now have a deeper machined bezel and recessed glass layer; waveform drawing, seek/scratch and visual-only clear/restore behavior are preserved.
 - No new graphics context or audio processing path was introduced. This is a 2.5D treatment, not mesh-based 3D.
+
+
+## Volume pass — Stage 3: unified enclosure
+- Added one scale-aware enclosure frame behind the supplied front-panel artwork: a lower cast shadow, machined perimeter, fine inner lip and restrained upper/lower rail highlights.
+- The chassis image is clipped to the inset body so its wood side panels and black-metal face remain the dominant surfaces; no legacy chassis art is substituted.
+- The existing 16:9 resize constraint, all 19 main panel elements, child bounds, mouse hit targets, parameter attachments, waveform interactions and audio processing are unchanged.
+- The enclosure is still rendered through JUCE's 2D paint path with layered lighting (2.5D). No mesh model or real-time 3D renderer is claimed or introduced.
