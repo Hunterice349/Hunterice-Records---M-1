@@ -65,6 +65,9 @@ private:
  std::atomic<double> bpmA{120.0},bpmB{120.0},detectedBpmA{120.0},detectedBpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0};
  std::atomic<double> scratchPositionA{0.0},scratchPositionB{0.0},scratchVelocityA{0.0},scratchVelocityB{0.0};
  std::atomic<bool> scratchActiveA{false},scratchActiveB{false};
+ // UI-side source jumps are versioned so the audio thread can reset only the affected deck.
+ std::atomic<std::uint64_t> deckRevisionA{0},deckRevisionB{0};
+ std::uint64_t audioRevisionA=0,audioRevisionB=0;
  std::atomic<int> editorWidth{1032},editorHeight{576};
  std::atomic<int> keyA{-1},keyB{-1};
  std::atomic<bool> minorA{false},minorB{false};
@@ -76,6 +79,7 @@ private:
  double expectedNextTransportTime=0.0;
  bool wasPlaying=false, hasPreviousTransport=false;
  juce::SmoothedValue<float> gainA,gainB,panA,panB,colorA,colorB;
+ juce::SmoothedValue<float> transitionFadeA,transitionFadeB;
  DState dStateA,dStateB;
  float masterLimiterEnvelope=0.0f;
  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HuntericeRecordsM1AudioProcessor)
