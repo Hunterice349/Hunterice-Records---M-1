@@ -18,12 +18,12 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   mkArt(image(M1Assets::ButtonMK_png,M1Assets::ButtonMK_pngSize)),
   arrowLeftArt(image(M1Assets::ArrowDown_png,M1Assets::ArrowDown_pngSize)),
   arrowRightArt(image(M1Assets::ArrowUp_png,M1Assets::ArrowUp_pngSize)),
-  color(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
-  scratch(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
-  mixA(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
-  panA(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
-  mixB(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
-  panB(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  color(image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  scratch(image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  mixA(image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  panA(image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  mixB(image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  panB(image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
   waveA(p,0,image(M1Assets::TrackA_png,M1Assets::TrackA_pngSize)),
   waveB(p,1,image(M1Assets::TrackB_png,M1Assets::TrackB_pngSize)),
   bpmA(image(M1Assets::BPMScreen_png,M1Assets::BPMScreen_pngSize)),
@@ -193,19 +193,7 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
    return;
   }
  }
- // Fallback to the supplied Chassis knob image if the generated 3D atlas is absent.
- if(image.isValid()){
-  const float side=juce::jmin(bounds.getWidth(),bounds.getHeight());
-  const float scale=side/static_cast<float>(juce::jmax(image.getWidth(),image.getHeight()));
-  const float angle=-1.5f*juce::MathConstants<float>::halfPi+
-                    value*3.0f*juce::MathConstants<float>::halfPi;
-  auto transform=juce::AffineTransform::translation(
-      -0.5f*static_cast<float>(image.getWidth()),
-      -0.5f*static_cast<float>(image.getHeight()))
-      .scaled(scale).rotated(angle).translated(centre.x,centre.y);
-  g.drawImageTransformed(image,transform,true);
-  return;
- }
+ // Neutral placeholder until the individually named knob artwork is supplied.
  const float diameter=juce::jmin(bounds.getWidth(),bounds.getHeight());
  auto shell=juce::Rectangle<float>(diameter,diameter).withCentre(centre);
  g.setColour(juce::Colour(0xd9000000));g.fillEllipse(shell.translated(0.0f,diameter*0.04f));
