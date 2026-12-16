@@ -155,6 +155,36 @@ void testMatchKey() {
 
 
 
+void testPitchShifterRejectsNonFiniteControls() {
+    m1::PitchShifter shifter;
+    shifter.prepare(std::numeric_limits<double>::quiet_NaN(), 256);
+    juce::AudioBuffer<float> audio(1, 256);
+    for (int i = 0; i < audio.getNumSamples(); ++i)
+        audio.setSample(0, i, 0.25f * std::sin(
+            juce::MathConstants<float>::twoPi * 440.0f *
+            static_cast<float>(i) / static_cast<float>(sr)));
+    const auto original = audio;
+
+    shifter.setSemitones(std::numeric_limits<float>::quiet_NaN());
+    shifter.process(audio, audio.getNumSamples());
+    bool finite = true;
+    float maximumError = 0.0f;
+    for (int i = 0; i < audio.getNumSamples(); ++i) {
+        const float value = audio.getSample(0, i);
+        finite = finite && std::isfinite(value);
+        maximumError = juce::jmax(maximumError, std::abs(value - original.getSample(0, i)));
+    }
+    check(finite, "Pitch shifter rejects NaN sample-rate/control values");
+    check(maximumError < 1.0e-7f, "Invalid pitch control safely falls back to transparent unity");
+
+    shifter.setSemitones(std::numeric_limits<float>::infinity());
+    shifter.process(audio, audio.getNumSamples());
+    finite = true;
+    for (int i = 0; i < audio.getNumSamples(); ++i)
+        finite = finite && std::isfinite(audio.getSample(0, i));
+    check(finite, "Pitch shifter rejects infinite automation values");
+}
+
 void testPitchShifterScratchTransition() {
     m1::PitchShifter shifter;
     shifter.prepare(sr, 8192);
@@ -366,6 +396,7 @@ int main() {
     testMatchKey();
     testBpmBoundaries();
     testScratchReversePlayback();
+    testPitchShifterRejectsNonFiniteControls();
     testPitchShifterScratchTransition();
     testPitchShifterFrequencyAccuracy();
     testPitchShifterTransitionClickSafety();
