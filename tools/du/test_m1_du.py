@@ -7,7 +7,8 @@ from unittest.mock import patch
 from types import SimpleNamespace
 
 from m1_du import (SeparationCancelled, SeparationError, run_separation,
-                   validate_model_dir, validate_stem_set, validate_wav)
+                   validate_model_dir, validate_runtime_dependencies,
+                   validate_stem_set, validate_wav)
 
 
 class DUValidationTests(unittest.TestCase):
