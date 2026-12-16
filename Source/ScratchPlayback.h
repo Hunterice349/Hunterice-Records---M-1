@@ -45,6 +45,14 @@ inline double sanitizeScratchVelocity(double velocity, double sensitivity) noexc
     return juce::jlimit(-6.0, 6.0, velocity * sensitivity);
 }
 
+// Restart a short linear fade-in after a source-position discontinuity.
+// The SmoothedValue must be configured with reset(sampleRate, fadeSeconds).
+inline void beginFadeIn(juce::SmoothedValue<float>& fade) noexcept
+{
+    fade.setCurrentAndTargetValue(0.0f);
+    fade.setTargetValue(1.0f);
+}
+
 // Detect host seeks, loop wraps and other transport jumps without
 // treating normal block-to-block clock movement as a discontinuity.
 inline bool isTransportDiscontinuity(double currentTime,
