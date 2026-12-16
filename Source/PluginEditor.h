@@ -101,8 +101,8 @@ private:
   explicit Dial(juce::Image i,juce::Image atlas,int index):image(std::move(i)),meshAtlas(std::move(atlas)),atlasIndex(index){
    setSliderStyle(RotaryHorizontalVerticalDrag);setTextBoxStyle(NoTextBox,false,0,0);setRange(0,1,.001);
    // Use a complete 360-degree rotary travel rather than the previous 270-degree arc.
-   setRotaryParameters(-juce::MathConstants<float>::halfPi,
-                       3.0f*juce::MathConstants<float>::halfPi,true);
+   setRotaryParameters(-3.0f*juce::MathConstants<float>::quarterPi,
+                       3.0f*juce::MathConstants<float>::quarterPi,true);
    valueEditor.setJustificationType(juce::Justification::centred);
    valueEditor.setColour(juce::Label::backgroundColourId,juce::Colour(0xee101820));
    valueEditor.setColour(juce::Label::textColourId,juce::Colours::white);
@@ -122,29 +122,16 @@ private:
  };
  class BpmDisplay:public juce::Label{
  public:
-  BpmDisplay(){
+  explicit BpmDisplay(juce::Image skin):screenSkin(std::move(skin)){
    setColour(juce::Label::backgroundColourId,juce::Colours::transparentBlack);
   }
   void paint(juce::Graphics&g)override{
-   auto outer=getLocalBounds().toFloat().reduced(1.0f);
-   g.setColour(juce::Colour(0xc9000000));
-   g.fillRoundedRectangle(outer.translated(0.0f,3.0f),5.0f);
-   g.setGradientFill(juce::ColourGradient(
-       juce::Colour(0xff8997a2),outer.getX(),outer.getY(),
-       juce::Colour(0xff121920),outer.getRight(),outer.getBottom(),false));
-   g.fillRoundedRectangle(outer,5.0f);
-   auto bezel=outer.reduced(2.0f);
-   g.setColour(juce::Colour(0xff03070a));
-   g.drawRoundedRectangle(bezel,3.5f,1.0f);
-   auto glass=bezel.reduced(2.0f);
-   g.setGradientFill(juce::ColourGradient(
-       juce::Colour(0xff101d29),glass.getX(),glass.getY(),
-       juce::Colour(0xff050b12),glass.getRight(),glass.getBottom(),false));
-   g.fillRoundedRectangle(glass,2.0f);
-   g.setColour(juce::Colour(0x6678dfff));
-   g.drawRoundedRectangle(glass.reduced(0.5f),2.0f,0.8f);
+   if(screenSkin.isValid())
+    g.drawImageWithin(screenSkin,0,0,getWidth(),getHeight(),juce::RectanglePlacement::stretchToFit);
    juce::Label::paint(g);
   }
+ private:
+  juce::Image screenSkin;
  };
  class Wave:public juce::Component,public juce::FileDragAndDropTarget{
  public:
