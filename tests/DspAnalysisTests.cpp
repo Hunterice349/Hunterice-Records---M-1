@@ -108,6 +108,30 @@ void testBpm() {
     check(!m1::detectBpm(tooShort, sr).valid(), "very short audio rejected by BPM detector");
 }
 
+
+void testBpmRejectsNonFiniteSamples() {
+    auto damaged = makeRhythm(128.0, 30.0);
+    const int count = damaged.getNumSamples();
+    const float invalidValues[] = {
+        std::numeric_limits<float>::quiet_NaN(),
+        std::numeric_limits<float>::infinity(),
+        -std::numeric_limits<float>::infinity()
+    };
+    for (int i = 0; i < 3; ++i) {
+        const int position = (i + 1) * count / 4;
+        damaged.setSample(0, position, invalidValues[i]);
+    }
+    const auto result = m1::detectBpm(damaged, sr);
+    check(result.valid() && std::abs(result.bpm - 128.0) <= 128.0 * 0.02,
+          "BPM detector remains stable when imported audio contains NaN and infinity samples");
+
+    juce::AudioBuffer<float> invalidOnly(1, static_cast<int>(sr * 5.0));
+    for (int i = 0; i < invalidOnly.getNumSamples(); ++i)
+        invalidOnly.setSample(0, i, std::numeric_limits<float>::quiet_NaN());
+    check(!m1::detectBpm(invalidOnly, sr).valid(),
+          "BPM detector rejects audio containing only non-finite samples");
+}
+
 void testMatchKey() {
     const double c4 = 261.625565;
     const double d4 = 293.664768;
@@ -405,6 +429,7 @@ void testBpmBoundaries() {
 
 int main() {
     testBpm();
+    testBpmRejectsNonFiniteSamples();
     testMatchKey();
     testBpmBoundaries();
     testTransportTimestampSanitization();
