@@ -109,8 +109,6 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   dPanel.addAndMakeVisible(dSliders[i]);
  }
  dButtonA.onClick=[this]{showDPanel(0);};dButtonB.onClick=[this]{showDPanel(1);};
- waveA.setTooltip("Left-click to seek or load audio. Right-click to clear/restore this display only; deck audio remains loaded.");
- waveB.setTooltip("Left-click to seek or load audio. Right-click to clear/restore this display only; deck audio remains loaded.");
  waveA.setOnEmptyClick([this]{choose(0);});waveB.setOnEmptyClick([this]{choose(1);});
  waveA.setOnFileDrop([this](const juce::File&f){loadDroppedFile(0,f);});
  waveB.setOnFileDrop([this](const juce::File&f){loadDroppedFile(1,f);});
