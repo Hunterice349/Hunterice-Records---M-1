@@ -12,11 +12,32 @@ set(M1_FORMATS VST3)
 if(APPLE AND M1_BUILD_AU)
   list(APPEND M1_FORMATS AU)
 endif()
+# Copy the user-supplied M-1 front-panel artwork to ASCII resource names.
+# JUCE BinaryData identifiers are generated from these stable filenames.
+set(M1_CHASSIS_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Chassis")
+set(M1_GENERATED_ASSETS "${CMAKE_CURRENT_BINARY_DIR}/m1_chassis_assets")
+file(MAKE_DIRECTORY "${M1_GENERATED_ASSETS}")
+configure_file("${M1_CHASSIS_ASSETS}/M1_chassis_front.webp" "${M1_GENERATED_ASSETS}/M1Chassis.webp" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/Крутилки.png" "${M1_GENERATED_ASSETS}/M1Knob.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/D.png" "${M1_GENERATED_ASSETS}/ButtonD.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/MK.png" "${M1_GENERATED_ASSETS}/ButtonMK.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/DU.png" "${M1_GENERATED_ASSETS}/ButtonDU.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/Track A.png" "${M1_GENERATED_ASSETS}/TrackA.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/Track B.png" "${M1_GENERATED_ASSETS}/TrackB.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/Экран BPM.png" "${M1_GENERATED_ASSETS}/BPMScreen.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/BPM меньше стрелка.png" "${M1_GENERATED_ASSETS}/ArrowDown.png" COPYONLY)
+configure_file("${M1_CHASSIS_ASSETS}/BPM больше стрелка.png" "${M1_GENERATED_ASSETS}/ArrowUp.png" COPYONLY)
 juce_add_binary_data(M1Assets NAMESPACE M1Assets SOURCES
-  Assets/Case.jpg Assets/KnobColor.png Assets/KnobScratch.png
-  Assets/KnobMixA.png Assets/KnobPanA.png Assets/KnobMixB.png Assets/KnobPanB.png Assets/ButtonDU.png
-  Assets/ButtonD.png Assets/ButtonMK.png Assets/ArrowLeft.png Assets/ArrowRight.png
-  Assets/BpmScreen.png Assets/WaveA.png Assets/WaveB.png
+  "${M1_GENERATED_ASSETS}/M1Chassis.webp"
+  "${M1_GENERATED_ASSETS}/M1Knob.png"
+  "${M1_GENERATED_ASSETS}/ButtonD.png"
+  "${M1_GENERATED_ASSETS}/ButtonMK.png"
+  "${M1_GENERATED_ASSETS}/ButtonDU.png"
+  "${M1_GENERATED_ASSETS}/TrackA.png"
+  "${M1_GENERATED_ASSETS}/TrackB.png"
+  "${M1_GENERATED_ASSETS}/BPMScreen.png"
+  "${M1_GENERATED_ASSETS}/ArrowDown.png"
+  "${M1_GENERATED_ASSETS}/ArrowUp.png"
   Assets/Rendered3D/M1_knobs_atlas.png Assets/Rendered3D/M1_buttons_atlas.png
   tools/du/m1_du.py)
 juce_add_plugin(HuntericeRecordsM1
