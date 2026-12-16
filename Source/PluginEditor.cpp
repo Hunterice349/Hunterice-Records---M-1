@@ -18,12 +18,12 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   mkArt(image(M1Assets::ButtonMK_png,M1Assets::ButtonMK_pngSize)),
   arrowLeftArt(image(M1Assets::ArrowDown_png,M1Assets::ArrowDown_pngSize)),
   arrowRightArt(image(M1Assets::ArrowUp_png,M1Assets::ArrowUp_pngSize)),
-  color(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),0),
-  scratch(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),1),
-  mixA(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),2),
-  panA(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),3),
-  mixB(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),4),
-  panB(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),5),
+  color(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  scratch(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  mixA(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  panA(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  mixB(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
+  panB(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize)),
   waveA(p,0,image(M1Assets::TrackA_png,M1Assets::TrackA_pngSize)),
   waveB(p,1,image(M1Assets::TrackB_png,M1Assets::TrackB_pngSize)),
   bpmA(image(M1Assets::BPMScreen_png,M1Assets::BPMScreen_pngSize)),
@@ -177,15 +177,15 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
  const auto centre=bounds.getCentre();
  const float value=juce::jlimit(0.0f,1.0f,static_cast<float>(
      (getValue()-getMinimum())/juce::jmax(0.0001,getMaximum()-getMinimum())));
- // Each control owns six atlas rows: 24 views packed four across.
- // Frames 0..18 provide a standard 270-degree left-to-right rotary sweep.
+ // Every parameter reuses the same physical knob skin and shared 3D frame sequence.
+ // Only the attached parameter value changes; the visual design stays identical.
  constexpr int tile=96, framesOnRow=4;
- if(meshAtlas.isValid() && atlasIndex>=0 && atlasIndex<6
+ if(meshAtlas.isValid()
     && meshAtlas.getWidth()>=tile*framesOnRow
-    && meshAtlas.getHeight()>=tile*36){
+    && meshAtlas.getHeight()>=tile*6){
   const int frame=juce::jlimit(0,18,juce::roundToInt(value*18.0f));
   const int column=frame%framesOnRow;
-  const int row=atlasIndex*6+frame/framesOnRow;
+  const int row=frame/framesOnRow;
   auto frameImage=meshAtlas.getClippedImage({column*tile,row*tile,tile,tile});
   if(frameImage.isValid()){
    g.drawImageWithin(frameImage,0,0,getWidth(),getHeight(),
