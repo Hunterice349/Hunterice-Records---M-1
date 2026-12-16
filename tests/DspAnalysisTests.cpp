@@ -396,6 +396,26 @@ void testTransportTimestampSanitization() {
           "Invalid host timestamp and fallback reset safely to zero");
 }
 
+
+void testScratchInputSanitization() {
+    check(m1::scratch::clampScratchPosition(2.0, 10.0, sr) == 2.0,
+          "Scratch keeps valid gesture positions");
+    check(m1::scratch::clampScratchPosition(-2.0, 10.0, sr) == 0.0,
+          "Scratch clamps positions below the track start");
+    check(m1::scratch::clampScratchPosition(std::numeric_limits<double>::quiet_NaN(), 10.0, sr) == 0.0,
+          "Scratch rejects NaN gesture positions");
+    check(m1::scratch::clampScratchPosition(2.0, std::numeric_limits<double>::infinity(), sr) == 0.0,
+          "Scratch rejects invalid track durations");
+    check(m1::scratch::sanitizeScratchVelocity(2.0, 2.0) == 4.0,
+          "Scratch preserves valid gesture velocity and sensitivity");
+    check(m1::scratch::sanitizeScratchVelocity(std::numeric_limits<double>::infinity(), 1.0) == 0.0,
+          "Scratch rejects infinite gesture velocity");
+    check(m1::scratch::sanitizeScratchVelocity(2.0, std::numeric_limits<double>::quiet_NaN()) == 0.0,
+          "Scratch rejects invalid sensitivity");
+    check(m1::scratch::sanitizeScratchVelocity(10.0, 2.0) == 6.0,
+          "Scratch velocity remains within its supported range");
+}
+
 void testScratchReversePlayback() {
     juce::AudioBuffer<float> ramp(1, 4);
     for (int i = 0; i < 4; ++i)
@@ -433,6 +453,7 @@ int main() {
     testMatchKey();
     testBpmBoundaries();
     testTransportTimestampSanitization();
+    testScratchInputSanitization();
     testScratchReversePlayback();
     testPitchShifterRejectsNonFiniteControls();
     testPitchShifterScratchTransition();
