@@ -8,7 +8,7 @@ This stage deliberately uses a flat 2D interface. No new chassis, perspective ar
 - Both waveform panels use a dark display area, restrained grid, and a thin neutral frame.
 - Main Color and Scratch dials are larger than the four Mix/Pan dials.
 - Knobs and buttons are drawn as flat 2D controls for this stage. The supplied metallic knob/button images are reference material for a later artwork pass, not rendered as 3D in this stage.
-- The supplied black-metal front chassis with wooden side panels is now the preferred chassis source. CI converts `Assets/Chassis/M1_chassis_front.webp` to the compact `Assets/Case.jpg` BinaryData image before building. The original archive chassis remains a fallback when the new asset is absent.
+- The supplied black-metal front chassis with wooden side panels is the only accepted chassis source for this branch. CI converts `Assets/Chassis/M1_chassis_front.webp` to the compact `Assets/Case.jpg` BinaryData image before building. The legacy archive chassis is not used as a fallback; a missing new chassis fails asset preparation rather than silently mixing enclosure designs.
 
 ## Uploaded reference material
 The conversation supplied:
