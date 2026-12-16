@@ -12,22 +12,22 @@ constexpr float W=1376,H=768;
 
 HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(HuntericeRecordsM1AudioProcessor&p)
  :AudioProcessorEditor(&p),proc(p),
-  chassis(image(M1Assets::Case_jpg,M1Assets::Case_jpgSize)),
+  chassis(image(M1Assets::M1Chassis_webp,M1Assets::M1Chassis_webpSize)),
   duArt(image(M1Assets::ButtonDU_png,M1Assets::ButtonDU_pngSize)),
   dArt(image(M1Assets::ButtonD_png,M1Assets::ButtonD_pngSize)),
   mkArt(image(M1Assets::ButtonMK_png,M1Assets::ButtonMK_pngSize)),
-  arrowLeftArt(image(M1Assets::ArrowLeft_png,M1Assets::ArrowLeft_pngSize)),
-  arrowRightArt(image(M1Assets::ArrowRight_png,M1Assets::ArrowRight_pngSize)),
-  color(image(M1Assets::KnobColor_png,M1Assets::KnobColor_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),0),
-  scratch(image(M1Assets::KnobScratch_png,M1Assets::KnobScratch_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),1),
-  mixA(image(M1Assets::KnobMixA_png,M1Assets::KnobMixA_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),2),
-  panA(image(M1Assets::KnobPanA_png,M1Assets::KnobPanA_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),3),
-  mixB(image(M1Assets::KnobMixB_png,M1Assets::KnobMixB_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),4),
-  panB(image(M1Assets::KnobPanB_png,M1Assets::KnobPanB_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),5),
-  waveA(p,0,image(M1Assets::WaveA_png,M1Assets::WaveA_pngSize)),
-  waveB(p,1,image(M1Assets::WaveB_png,M1Assets::WaveB_pngSize)),
-  bpmA(),
-  bpmB(){
+  arrowLeftArt(image(M1Assets::ArrowDown_png,M1Assets::ArrowDown_pngSize)),
+  arrowRightArt(image(M1Assets::ArrowUp_png,M1Assets::ArrowUp_pngSize)),
+  color(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),0),
+  scratch(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),1),
+  mixA(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),2),
+  panA(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),3),
+  mixB(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),4),
+  panB(image(M1Assets::M1Knob_png,M1Assets::M1Knob_pngSize),image(M1Assets::M1_knobs_atlas_png,M1Assets::M1_knobs_atlas_pngSize),5),
+  waveA(p,0,image(M1Assets::TrackA_png,M1Assets::TrackA_pngSize)),
+  waveB(p,1,image(M1Assets::TrackB_png,M1Assets::TrackB_pngSize)),
+  bpmA(image(M1Assets::BPMScreen_png,M1Assets::BPMScreen_pngSize)),
+  bpmB(image(M1Assets::BPMScreen_png,M1Assets::BPMScreen_pngSize)){
  const auto appData=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
      .getChildFile("Hunterice Records").getChildFile("M-1");
  const auto savedModelDirectory=proc.parameters.state.getProperty("duModelDirectory").toString();
@@ -182,7 +182,7 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
   const float side=juce::jmin(bounds.getWidth(),bounds.getHeight());
   const float scale=side/static_cast<float>(juce::jmax(image.getWidth(),image.getHeight()));
   const float angle=-juce::MathConstants<float>::halfPi+
-                    value*juce::MathConstants<float>::twoPi;
+                    value*3.0f*juce::MathConstants<float>::halfPi;
   auto transform=juce::AffineTransform::translation(
       -0.5f*static_cast<float>(image.getWidth()),
       -0.5f*static_cast<float>(image.getHeight()))
@@ -215,21 +215,11 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::
 
 void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
  auto r=getLocalBounds().toFloat();
- // Recessed display housing: shadow, machined bezel and inner glass lip.
- g.setColour(juce::Colour(0xd9000000));
- g.fillRoundedRectangle(r.translated(0.0f,3.0f),8.0f);
- g.setGradientFill(juce::ColourGradient(
-     juce::Colour(0xff82909b),r.getX(),r.getY(),
-     juce::Colour(0xff10171e),r.getRight(),r.getBottom(),false));
- g.fillRoundedRectangle(r,8.0f);
- auto bezel=r.reduced(2.0f);
- g.setColour(juce::Colour(0xff03070a));g.drawRoundedRectangle(bezel,6.0f,1.2f);
- auto glass=bezel.reduced(2.0f);
- if(screenSkin.isValid())g.drawImageWithin(screenSkin,juce::roundToInt(glass.getX()),juce::roundToInt(glass.getY()),
-     juce::roundToInt(glass.getWidth()),juce::roundToInt(glass.getHeight()),juce::RectanglePlacement::stretchToFit);
- else{g.setColour(juce::Colour(0xff080d14));g.fillRoundedRectangle(glass,4.0f);}
- g.setColour(juce::Colour(0x6678dfff));g.drawRoundedRectangle(glass.reduced(0.5f),4.0f,0.8f);
- auto display=glass.reduced(juce::jmax(7.0f,glass.getHeight()*0.055f));
+ // The supplied Track A/B image already contains the complete screen bezel.
+ if(screenSkin.isValid())
+  g.drawImageWithin(screenSkin,0,0,getWidth(),getHeight(),juce::RectanglePlacement::stretchToFit);
+ else{g.setColour(juce::Colour(0xff080d14));g.fillRect(getLocalBounds());}
+ auto display=r.reduced(r.getWidth()*0.055f,r.getHeight()*0.19f);
  g.saveState();g.reduceClipRegion(display.toNearestInt());
  g.setColour(juce::Colour(0xff111a25));g.fillRect(display);
  g.setColour(juce::Colour(0xff24303c).withAlpha(0.55f));
