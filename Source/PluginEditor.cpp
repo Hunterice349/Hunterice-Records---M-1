@@ -69,7 +69,7 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  for(int deck=0;deck<2;++deck){
   auto*screen=deck==0?&bpmA:&bpmB;
   screen->setEditable(true,false,false);
-  screen->setTooltip("Independent plugin BPM. Changing DAW tempo does not alter this deck. Type a target BPM or use the arrows.");
+  screen->setTooltip("Shared-duration alignment: A/B target BPMs jointly determine one common playback length. DAW tempo does not affect playback or Scratch.");
   screen->onEditorHide=[this,deck,screen]{
    auto t=screen->getText().trim().replace(",",".");
    const auto numericBody=(t.startsWithChar('+')||t.startsWithChar('-'))?t.substring(1):t;
@@ -587,8 +587,8 @@ void HuntericeRecordsM1AudioProcessorEditor::timerCallback(){
  bpmA.setEditable(true,false,false);bpmB.setEditable(true,false,false);
  downA.setEnabled(true);upA.setEnabled(true);downB.setEnabled(true);upB.setEnabled(true);
  const auto syncLabel=dawSync?"DAW SYNC":"PLUGIN BPM — DAW INDEPENDENT";
- bpmA.setTooltip(juce::String(syncLabel)+" | Detected: "+juce::String(proc.getDetectedBpm(0),1)+" BPM | Active: "+juce::String(proc.getBpm(0),1)+" BPM");
- bpmB.setTooltip(juce::String(syncLabel)+" | Detected: "+juce::String(proc.getDetectedBpm(1),1)+" BPM | Active: "+juce::String(proc.getBpm(1),1)+" BPM");
+ bpmA.setTooltip(juce::String(syncLabel)+" | Shared A/B duration | Detected: "+juce::String(proc.getDetectedBpm(0),1)+" BPM | Target: "+juce::String(proc.getBpm(0),1)+" BPM");
+ bpmB.setTooltip(juce::String(syncLabel)+" | Shared A/B duration | Detected: "+juce::String(proc.getDetectedBpm(1),1)+" BPM | Target: "+juce::String(proc.getBpm(1),1)+" BPM");
  const auto* autoParam=proc.parameters.getRawParameterValue(selectedDeck==0?"dAutoA":"dAutoB");
  dSliders[0].setEnabled(autoParam==nullptr||autoParam->load()<0.5f);
  repaint();
