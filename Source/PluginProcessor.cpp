@@ -339,6 +339,10 @@ void HuntericeRecordsM1AudioProcessor::prepareToPlay(double sr,int maximumBlockS
  deckBufferA.setSize(2,safeBlock); deckBufferB.setSize(2,safeBlock);
  shifterA.prepare(rate,safeBlock); shifterB.prepare(rate,safeBlock);
  for(auto*s:{&gainA,&gainB,&panA,&panB,&colorA,&colorB})s->reset(rate,0.025);
+ transitionFadeA.reset(rate,0.008);transitionFadeB.reset(rate,0.008);
+ transitionFadeA.setCurrentAndTargetValue(1.0f);transitionFadeB.setCurrentAndTargetValue(1.0f);
+ audioRevisionA=deckRevisionA.load(std::memory_order_relaxed);
+ audioRevisionB=deckRevisionB.load(std::memory_order_relaxed);
  gainA.setCurrentAndTargetValue(.5f);gainB.setCurrentAndTargetValue(.5f);
  colorA.setCurrentAndTargetValue(0.0f);colorB.setCurrentAndTargetValue(0.0f);
  panA.setCurrentAndTargetValue(0);panB.setCurrentAndTargetValue(0);
@@ -450,7 +454,26 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
         shifterB.reset();
         dStateA = DState{};
         dStateB = DState{};
+        m1::scratch::beginFadeIn(transitionFadeA);
+        m1::scratch::beginFadeIn(transitionFadeB);
+        audioRevisionA=deckRevisionA.load(std::memory_order_acquire);
+        audioRevisionB=deckRevisionB.load(std::memory_order_acquire);
         masterLimiterEnvelope = 0.0f;
+    } else {
+        const auto revisionA=deckRevisionA.load(std::memory_order_acquire);
+        if(revisionA!=audioRevisionA){
+            audioRevisionA=revisionA;
+            shifterA.reset();
+            dStateA=DState{};
+            m1::scratch::beginFadeIn(transitionFadeA);
+        }
+        const auto revisionB=deckRevisionB.load(std::memory_order_acquire);
+        if(revisionB!=audioRevisionB){
+            audioRevisionB=revisionB;
+            shifterB.reset();
+            dStateB=DState{};
+            m1::scratch::beginFadeIn(transitionFadeB);
+        }
     }
     wasPlaying = true;
     hasPreviousTransport = true;
@@ -552,7 +575,8 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
         shifterA.process(deckBufferA, chunk);
         shifterB.process(deckBufferB, chunk);
         for (int i=0;i<chunk;++i) {
-            const float ga=gainA.getNextValue(), gb=gainB.getNextValue();
+            const float ga=gainA.getNextValue()*transitionFadeA.getNextValue();
+            const float gb=gainB.getNextValue()*transitionFadeB.getNextValue();
             const float pa=panA.getNextValue(), pb=panB.getNextValue();
             float aL=deckBufferA.getSample(0,i), aR=deckBufferA.getSample(1,i);
             float bL=deckBufferB.getSample(0,i), bR=deckBufferB.getSample(1,i);
@@ -704,6 +728,7 @@ void HuntericeRecordsM1AudioProcessor::seek(int i,double s){
  const double ratio=getPlaybackRatio(i);
  const double anchorTime=hostTime.load(std::memory_order_relaxed);
  (i==0?seekA:seekB).store(m1::scratch::seekOffsetForPosition(s,anchorTime,ratio),std::memory_order_relaxed);
+ (i==0?deckRevisionA:deckRevisionB).fetch_add(1,std::memory_order_release);
 }
 double HuntericeRecordsM1AudioProcessor::position(int i)const{
  if(i<0||i>1)return 0.0;
@@ -721,6 +746,7 @@ void HuntericeRecordsM1AudioProcessor::beginScratch(int i,double seconds){
  (i==0?scratchPositionA:scratchPositionB).store(pos,std::memory_order_relaxed);
  (i==0?scratchVelocityA:scratchVelocityB).store(0.0,std::memory_order_relaxed);
  (i==0?scratchActiveA:scratchActiveB).store(true,std::memory_order_release);
+ (i==0?deckRevisionA:deckRevisionB).fetch_add(1,std::memory_order_release);
 }
 void HuntericeRecordsM1AudioProcessor::updateScratch(int i,double seconds,double velocity){
  if(i<0||i>1)return;
@@ -741,6 +767,7 @@ void HuntericeRecordsM1AudioProcessor::endScratch(int i){
  (i==0?seekA:seekB).store(m1::scratch::seekOffsetForPosition(pos,anchorTime,getPlaybackRatio(i)),std::memory_order_relaxed);
  (i==0?scratchVelocityA:scratchVelocityB).store(0.0,std::memory_order_relaxed);
  active.store(false,std::memory_order_release);
+ (i==0?deckRevisionA:deckRevisionB).fetch_add(1,std::memory_order_release);
 }
 void HuntericeRecordsM1AudioProcessor::setEditorSize(int width,int height) noexcept {
  editorWidth.store(juce::jlimit(688,2064,width),std::memory_order_relaxed);
