@@ -384,6 +384,26 @@ void testPitchShifterTransitionClickSafety() {
           "Pitch shifter transition steps remain close to steady-state steps");
 }
 
+void testTransportDiscontinuityDetection() {
+    constexpr double tolerance = 0.05;
+    check(!m1::scratch::isTransportDiscontinuity(1.0, 1.0, tolerance),
+          "Transport clock remains continuous at an exact block boundary");
+    check(!m1::scratch::isTransportDiscontinuity(1.02, 1.0, tolerance),
+          "Small host transport jitter stays within tolerance");
+    check(m1::scratch::isTransportDiscontinuity(4.0, 1.0, tolerance),
+          "Forward host seek is detected as a transport discontinuity");
+    check(m1::scratch::isTransportDiscontinuity(0.25, 1.0, tolerance),
+          "Backward host seek or loop wrap is detected as a transport discontinuity");
+    check(m1::scratch::isTransportDiscontinuity(
+              std::numeric_limits<double>::quiet_NaN(), 1.0, tolerance),
+          "Invalid current transport time forces safe discontinuity handling");
+    check(m1::scratch::isTransportDiscontinuity(
+              1.0, std::numeric_limits<double>::infinity(), tolerance),
+          "Invalid expected transport time forces safe discontinuity handling");
+    check(m1::scratch::isTransportDiscontinuity(1.0, 1.0, -1.0),
+          "Invalid negative transport tolerance forces safe discontinuity handling");
+}
+
 void testTransportTimestampSanitization() {
     check(m1::scratch::sanitizeTransportTime(12.5, 4.0) == 12.5,
           "Finite host transport timestamp is preserved");
@@ -453,6 +473,7 @@ int main() {
     testMatchKey();
     testBpmBoundaries();
     testTransportTimestampSanitization();
+    testTransportDiscontinuityDetection();
     testScratchInputSanitization();
     testScratchReversePlayback();
     testPitchShifterRejectsNonFiniteControls();
