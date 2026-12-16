@@ -5,6 +5,15 @@
 
 namespace m1::scratch
 {
+// Host transport metadata is external input. Never allow NaN/Inf to enter
+// the transport clock, seek offsets, or per-sample source positions.
+inline double sanitizeTransportTime(double candidate, double fallback) noexcept
+{
+    if (std::isfinite(candidate))
+        return candidate;
+    return std::isfinite(fallback) ? fallback : 0.0;
+}
+
 inline double wrapSamplePosition(double position, int sampleCount) noexcept
 {
     if (sampleCount <= 0 || !std::isfinite(position))
