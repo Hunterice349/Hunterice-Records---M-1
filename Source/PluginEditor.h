@@ -167,6 +167,8 @@ private:
  void runDU(int deck);
  void showStemPanel(int deck);
  void hideStemPanel();
+ void exportStemFiles();
+ void dragExportedStem(int);
 
  HuntericeRecordsM1AudioProcessor&proc;
  juce::Image chassis,duArt,dArt,mkArt,arrowLeftArt,arrowRightArt;
@@ -185,6 +187,9 @@ private:
  RackPanel dPanel,stemPanel;
  juce::Label stemTitle;
  AnimatedTextButton stemClose{"×"};
+ juce::TextButton stemExportButton{"EXPORT PROCESSED STEMS"};
+ std::array<juce::TextButton,4> stemDragButtons;
+ std::array<juce::File,4> exportedStemFiles;
  std::array<juce::Slider,4> stemSliders;
  std::array<juce::Label,4> stemLabels;
  std::array<juce::ToggleButton,4> stemMuteButtons,stemSoloButtons;
