@@ -934,6 +934,7 @@ int main() {
     testPitchShifterRejectsNonFiniteControls();
     testPitchShifterScratchTransition();
     testPitchShifterFrequencyAccuracy();
+    testMatchKeyPitchIsIndependentOfBpmSpeed();
     testSignalsmithQualityPitchEngine();
     testPitchShifterStereoImageCoherence();
     testPitchShifterTransitionClickSafety();
