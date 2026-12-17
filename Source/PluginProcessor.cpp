@@ -949,7 +949,10 @@ void HuntericeRecordsM1AudioProcessor::setBpm(int i,double v){
        +(deck==0?seekA:seekB).load(std::memory_order_relaxed));
  };
  const double positionA=currentPosition(0),positionB=currentPosition(1);
- (i==0?bpmA:bpmB).store(juce::jlimit(20.0,400.0,v),std::memory_order_relaxed);
+ // BPM is a single shared tempo control for Deck A and Deck B.
+ const double commonTempo=juce::jlimit(20.0,400.0,v);
+ bpmA.store(commonTempo,std::memory_order_relaxed);
+ bpmB.store(commonTempo,std::memory_order_relaxed);
  seekA.store(m1::scratch::seekOffsetForPosition(positionA,anchorTime,getPlaybackRatio(0)),std::memory_order_relaxed);
  seekB.store(m1::scratch::seekOffsetForPosition(positionB,anchorTime,getPlaybackRatio(1)),std::memory_order_relaxed);
 }
@@ -966,8 +969,9 @@ double HuntericeRecordsM1AudioProcessor::getPlaybackRatio(int i)const noexcept{
   ?static_cast<double>(trackA->audio.getNumSamples())/trackA->rate:0.0;
  const double durationB=trackB&&trackB->rate>0.0
   ?static_cast<double>(trackB->audio.getNumSamples())/trackB->rate:0.0;
- return m1::alignedPlaybackRatio(i,durationA,getBpm(0),getDetectedBpm(0),
-                                  durationB,getBpm(1),getDetectedBpm(1));
+ const double commonTempo=getBpm(0);
+ return m1::alignedPlaybackRatio(i,durationA,commonTempo,getDetectedBpm(0),
+                                  durationB,commonTempo,getDetectedBpm(1));
 }
 void HuntericeRecordsM1AudioProcessor::setLoopEnabled(int i,bool enabled) noexcept{if(i==0)loopA.store(enabled,std::memory_order_release);else if(i==1)loopB.store(enabled,std::memory_order_release);}
 bool HuntericeRecordsM1AudioProcessor::isLoopEnabled(int i)const noexcept{return i==0?loopA.load(std::memory_order_acquire):(i==1?loopB.load(std::memory_order_acquire):false);}
