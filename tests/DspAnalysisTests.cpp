@@ -88,13 +88,43 @@ void testSharedDurationAlignment() {
                                                       90.0, 150.0, 120.0);
     check(std::abs(changedA - 1.25) < 1.0e-9 && std::abs(changedB - 1.25) < 1.0e-9,
           "Changing the common target changes both real playback speeds equally");
-    check(60.0 / changedA < 90.0 / changedB,
-          "A shorter source is played fully and ends before the longer source");
 
     const double singleDeck = m1::alignedPlaybackRatio(0, 60.0, 180.0, 120.0,
                                                         0.0, 180.0, 120.0);
     check(std::abs(singleDeck - 1.5) < 1.0e-9,
           "Single-deck playback follows the selected target BPM");
+
+    // Exercise the complete tempo-then-duration calculation, not just the
+    // duration helper in isolation. Both decks must occupy one shared timeline.
+    const double sourceA = 60.0, sourceB = 90.0;
+    const double baseA = m1::alignedPlaybackRatio(0, sourceA, 150.0, 120.0,
+                                                   sourceB, 150.0, 120.0);
+    const double baseB = m1::alignedPlaybackRatio(1, sourceA, 150.0, 120.0,
+                                                   sourceB, 150.0, 120.0);
+    const double durationA = sourceA / baseA;
+    const double durationB = sourceB / baseB;
+    const auto stretchAB = m1::calculateDurationAlignment(
+        durationA, durationB, m1::DurationAlignmentMode::PitchPreservingStretch);
+    const double finalA = baseA * (durationA < durationB ? stretchAB.playbackScale : 1.0);
+    const double finalB = baseB * (durationB < durationA ? stretchAB.playbackScale : 1.0);
+    check(stretchAB.valid && std::abs(sourceA / finalA - sourceB / finalB) < 1.0e-9,
+          "STRETCH aligns both full source durations after applying the shared target BPM");
+
+    const auto stretchBA = m1::calculateDurationAlignment(
+        durationB, durationA, m1::DurationAlignmentMode::PitchPreservingStretch);
+    const double reverseA = baseA * (durationA < durationB ? stretchBA.playbackScale : 1.0);
+    const double reverseB = baseB * (durationB < durationA ? stretchBA.playbackScale : 1.0);
+    check(stretchBA.valid && std::abs(sourceA / reverseA - sourceB / reverseB) < 1.0e-9,
+          "STRETCH keeps the common timeline when the shorter source is Deck B");
+
+    const auto repeatAB = m1::calculateDurationAlignment(
+        30.0, 60.0, m1::DurationAlignmentMode::RepeatShort);
+    const auto repeatBA = m1::calculateDurationAlignment(
+        60.0, 30.0, m1::DurationAlignmentMode::RepeatShort);
+    check(repeatAB.valid && repeatAB.repeatCount == 2 &&
+          std::abs(30.0 * repeatAB.repeatCount - 60.0) < 1.0e-9 &&
+          repeatBA.valid && repeatBA.repeatCount == 2,
+          "REPEAT fills the same timeline in either deck order without truncating the longer source");
 
     const double extremeA = m1::alignedPlaybackRatio(0, 1.0, 400.0, 20.0,
                                                       1000.0, 400.0, 20.0);
