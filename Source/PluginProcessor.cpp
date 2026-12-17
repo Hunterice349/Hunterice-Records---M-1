@@ -932,10 +932,18 @@ void HuntericeRecordsM1AudioProcessor::matchKeyAsync(int deck,std::function<void
  imports.addJob(new M1KeyMatch(*this,deck,std::move(cb)),true);
 }
 void HuntericeRecordsM1AudioProcessor::applyMatchKey(int deck,const m1::KeyResult& ka,const m1::KeyResult& kb){
- keyA.store(ka.tonic);keyB.store(kb.tonic);minorA.store(ka.minor);minorB.store(kb.minor);
+ if(deck<0||deck>1)return;
+ keyA.store(ka.tonic,std::memory_order_release);keyB.store(kb.tonic,std::memory_order_release);
+ minorA.store(ka.minor,std::memory_order_release);minorB.store(kb.minor,std::memory_order_release);
  const auto& from=deck==0?ka:kb;const auto& to=deck==0?kb:ka;
- int shift=m1::findBestMatchShift(from,to);
- (deck==0?pitchShiftA:pitchShiftB).store(static_cast<float>(shift));
+ const int shift=m1::findBestMatchShift(from,to);
+ // Match Key is a one-deck correction: transpose the selected source deck
+ // and explicitly clear any previous correction on the opposite deck.
+ // Bump the selected deck revision so its DSP history is reset safely on
+ // the audio thread before the new pitch target is rendered.
+ pitchShiftA.store(deck==0?static_cast<float>(shift):0.0f,std::memory_order_release);
+ pitchShiftB.store(deck==1?static_cast<float>(shift):0.0f,std::memory_order_release);
+ (deck==0?deckRevisionA:deckRevisionB).fetch_add(1,std::memory_order_release);
 }
 juce::String HuntericeRecordsM1AudioProcessor::getDetectedKey(int deck)const{
  const int k=(deck==0?keyA:keyB).load();if(k<0)return "Not analysed";
