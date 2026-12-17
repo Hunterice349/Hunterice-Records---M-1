@@ -32,6 +32,8 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
      .getChildFile("Hunterice Records").getChildFile("M-1");
  const auto savedModelDirectory=proc.parameters.state.getProperty("duModelDirectory").toString();
  const auto savedOutputDirectory=proc.parameters.state.getProperty("duOutputDirectory").toString();
+ const auto savedModelName=proc.parameters.state.getProperty("duModelName").toString();
+ if(savedModelName=="htdemucs"||savedModelName=="htdemucs_6s")duModelName=savedModelName;
  duModelDirectory=savedModelDirectory.isNotEmpty()?juce::File(savedModelDirectory):appData.getChildFile("models");
  duOutputDirectory=savedOutputDirectory.isNotEmpty()?juce::File(savedOutputDirectory)
      :juce::File::getSpecialLocation(juce::File::userDocumentsDirectory)
@@ -94,8 +96,8 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  style(stemClose);stemPanel.addAndMakeVisible(stemClose);stemClose.onClick=[this]{hideStemPanel();};
  style(stemExportButton);stemPanel.addAndMakeVisible(stemExportButton);
  stemExportButton.onClick=[this]{exportStemFiles();};
- const std::array<juce::String,4> dragNames={"DRAG DRUMS","DRAG BASS","DRAG OTHER","DRAG VOCALS"};
- for(size_t i=0;i<4;++i){
+ const std::array<juce::String,6> dragNames={"DRAG DRUMS","DRAG BASS","DRAG OTHER","DRAG VOCALS","DRAG GUITAR","DRAG PIANO"};
+ for(size_t i=0;i<6;++i){
   stemDragButtons[i].setButtonText(dragNames[i]);
   style(stemDragButtons[i]);
   stemDragButtons[i].setEnabled(false);
@@ -470,9 +472,15 @@ void HuntericeRecordsM1AudioProcessorEditor::hideDPanel(){dPanel.setVisible(fals
 void HuntericeRecordsM1AudioProcessorEditor::showStemPanel(int deck){
  if(!proc.getStemSet(deck)){statusText("No separated stems are loaded for this deck.");return;}
  stemDeck=deck;stemAttachments={};stemMuteAttachments={};stemSoloAttachments={};
- for(size_t i=0;i<4;++i){
+ for(size_t i=0;i<6;++i){
   exportedStemFiles[i]=juce::File();
   stemDragButtons[i].setEnabled(false);
+ }
+ const auto sourceStemFolder=juce::File(proc.getStemSet(deck)->directory);
+ for(size_t i=4;i<6;++i){
+  const auto stemName=i==4?"guitar":"piano";
+  exportedStemFiles[i]=sourceStemFolder.getChildFile(juce::String(stemName)+".wav");
+  stemDragButtons[i].setEnabled(exportedStemFiles[i].existsAsFile());
  }
  const juce::String suffix=deck==0?"A":"B";
  const std::array<juce::String,4> names={"Drums","Bass","Other","Vocals"};
@@ -490,7 +498,7 @@ void HuntericeRecordsM1AudioProcessorEditor::hideStemPanel(){stemPanel.setVisibl
 void HuntericeRecordsM1AudioProcessorEditor::exportStemFiles(){
  if(!proc.getStemSet(stemDeck)){statusText("DU EXPORT: no loaded stem set for this deck.");return;}
  stemExportButton.setEnabled(false);
- for(auto& button:stemDragButtons)button.setEnabled(false);
+ for(size_t i=0;i<4;++i)stemDragButtons[i].setEnabled(false);
  statusText("DU EXPORT: rendering four processed WAV stems with MK, shared BPM, Stem Mixer, D Rack, Color, Mix and Pan...");
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
  const int deck=stemDeck;
@@ -512,7 +520,7 @@ void HuntericeRecordsM1AudioProcessorEditor::exportStemFiles(){
  });
 }
 void HuntericeRecordsM1AudioProcessorEditor::dragExportedStem(int index){
- if(index<0||index>=4)return;
+ if(index<0||index>=6)return;
  const auto file=exportedStemFiles[static_cast<size_t>(index)];
  if(!file.existsAsFile()){statusText("Export this deck's processed stems first.");return;}
  juce::StringArray files;files.add(file.getFullPathName());
@@ -550,7 +558,10 @@ void HuntericeRecordsM1AudioProcessorEditor::showDUMenu(){
  menu.addItem(6,"Open Deck B Stem Mixer",proc.getStemSet(1)!=nullptr);
  menu.addItem(7,"Cancel running DU separation");
  menu.addSeparator();
- menu.addItem(3,"Choose local htdemucs model folder...");
+ menu.addItem(8,"Standard — 4 stems (Drums, Bass, Other, Vocals)",true,duModelName=="htdemucs");
+ menu.addItem(9,"Advanced — 6 stems (+ Guitar, Piano)",true,duModelName=="htdemucs_6s");
+ menu.addSeparator();
+ menu.addItem(3,"Choose local Demucs model folder...");
  menu.addItem(4,"Choose stems output folder...");
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
  menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&du),[safe](int result){
@@ -560,6 +571,13 @@ void HuntericeRecordsM1AudioProcessorEditor::showDUMenu(){
   else if(result==5)safe->showStemPanel(0);
   else if(result==6)safe->showStemPanel(1);
   else if(result==7){safe->proc.cancelSeparation();safe->statusText("DU CANCELLATION REQUESTED — stopping the offline separation safely...");}
+  else if(result==8||result==9){
+   safe->duModelName=result==8?"htdemucs":"htdemucs_6s";
+   safe->proc.parameters.state.setProperty("duModelName",safe->duModelName,nullptr);
+   safe->statusText(safe->duModelName=="htdemucs"
+       ?"DU MODE: Standard — four stems."
+       :"DU MODE: Advanced — six stems, including guitar and piano.");
+  }
   else if(result==3)safe->chooseDUFolder(true);
   else if(result==4)safe->chooseDUFolder(false);
  });
@@ -568,7 +586,7 @@ void HuntericeRecordsM1AudioProcessorEditor::showDUMenu(){
 void HuntericeRecordsM1AudioProcessorEditor::chooseDUFolder(bool chooseModelFolder){
  const auto initial=chooseModelFolder?duModelDirectory:duOutputDirectory;
  duChooser=std::make_unique<juce::FileChooser>(
-     chooseModelFolder?"Select local htdemucs model folder":"Select DU stems output folder",
+     chooseModelFolder?"Select local Demucs model folder":"Select DU stems output folder",
      initial,juce::String(),true);
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
  duChooser->launchAsync(juce::FileBrowserComponent::openMode
@@ -593,9 +611,11 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
   statusText("DU: load a track into Deck "+juce::String(deck==0?"A":"B")+" first.");
   return;
  }
+ const auto checkpoint=duModelName=="htdemucs_6s"
+     ?"5c90dfd2-34c22ccb.th":"955717e8-8726e21a.th";
  if(!duModelDirectory.isDirectory()
-    ||!duModelDirectory.getChildFile("955717e8-8726e21a.th").existsAsFile()){
-  statusText("DU: choose a folder containing the local htdemucs checkpoint first.");
+    ||!duModelDirectory.getChildFile(checkpoint).existsAsFile()){
+  statusText("DU: selected mode requires local checkpoint "+juce::String(checkpoint)+". Choose the folder containing it.");
   return;
  }
  if(!duOutputDirectory.isDirectory()&&!duOutputDirectory.createDirectory()){
@@ -605,9 +625,12 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
  const auto sourceTrack=proc.getTrack(deck);
  const auto sourcePath=sourceTrack->path;
  const auto outputDirectory=duOutputDirectory;
- statusText("DU: separating Deck "+juce::String(deck==0?"A":"B")+" offline. The editor will stay open.");
+ statusText("DU: separating Deck "+juce::String(deck==0?"A":"B")+" offline with "
+     +juce::String(duModelName=="htdemucs_6s"?"Advanced 6-stem":"Standard 4-stem")
+     +". The editor will stay open.");
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
- proc.separateTrackAsync(deck,duModelDirectory,outputDirectory,[safe,deck,sourceTrack,sourcePath,outputDirectory](bool ok,juce::String message){
+ const auto selectedModel=duModelName;
+ proc.separateTrackAsync(deck,duModelDirectory,outputDirectory,selectedModel,[safe,deck,sourceTrack,sourcePath,outputDirectory,selectedModel](bool ok,juce::String message){
   if(!safe)return;
   if(!ok){safe->statusText("DU FAILED — "+message);return;}
   const auto currentTrack=safe->proc.getTrack(deck);
@@ -616,7 +639,9 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
    return;
   }
   const auto folder=outputDirectory.getChildFile(juce::File(sourcePath).getFileNameWithoutExtension());
-  safe->statusText("DU COMPLETE — validating and loading four stems...");
+  safe->statusText(selectedModel=="htdemucs_6s"
+      ?"DU COMPLETE — loading four mixer stems; guitar and piano remain available as direct WAV drag sources..."
+      :"DU COMPLETE — validating and loading four stems...");
   safe->proc.loadStemSetAsync(deck,folder,[safe,deck,sourceTrack,sourcePath,message](bool loaded,juce::String error){
    if(!safe)return;
    const auto latestTrack=safe->proc.getTrack(deck);
