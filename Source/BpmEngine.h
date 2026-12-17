@@ -15,7 +15,7 @@ inline double alignedPlaybackRatio(int deck,
 struct BpmResult {
     double bpm = 0.0;
     float confidence = 0.0f;
-    bool valid() const noexcept { return bpm >= 60.0 && bpm <= 200.0 && confidence > 0.0f; }
+    bool valid() const noexcept { return bpm >= 30.0 && bpm <= 240.0 && confidence > 0.0f; }
 };
 BpmResult detectBpm(const juce::AudioBuffer<float>& audio, double sampleRate);
 }
