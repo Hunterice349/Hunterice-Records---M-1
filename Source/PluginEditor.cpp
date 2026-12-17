@@ -195,6 +195,21 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  statusText("M-1 READY — click a deck screen to load audio.");startTimerHz(60);
 }
 
+
+void HuntericeRecordsM1AudioProcessorEditor::statusText(juce::String message){
+ status.setText(std::move(message),juce::dontSendNotification);
+ status.repaint();
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::timerCallback(){
+ if(!bpmA.isBeingEdited())
+  bpmA.setText(juce::String(proc.getBpm(0),1),juce::dontSendNotification);
+ if(!bpmB.isBeingEdited())
+  bpmB.setText(juce::String(proc.getBpm(1),1),juce::dontSendNotification);
+ waveA.repaint();
+ waveB.repaint();
+}
+
 void HuntericeRecordsM1AudioProcessorEditor::M1ButtonLookAndFeel::drawButtonBackground(
  juce::Graphics&g,juce::Button&button,const juce::Colour&,bool hovered,bool){
  const float width=static_cast<float>(button.getWidth()),height=static_cast<float>(button.getHeight());
