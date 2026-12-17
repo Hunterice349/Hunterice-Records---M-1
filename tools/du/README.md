@@ -70,7 +70,7 @@ previous results or modify the source WAV.
 
 - M-1 currently loads at most 300 seconds (5 minutes) from a source file.
 - Stem playback uses four stereo floating-point buffers. Import is rejected
-  when their estimated combined audio-buffer memory exceeds 384 MiB.
+  when their estimated combined audio-buffer memory exceeds 448 MiB.
 - The plug-in state stores the source and stem-folder paths and restores the
   stem set when the session is reopened. Keep the output folder in place; if it
   is moved or deleted, M-1 cannot restore those external stem files.
