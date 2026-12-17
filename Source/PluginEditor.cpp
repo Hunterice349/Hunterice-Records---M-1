@@ -433,8 +433,8 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
  stemTitle.setBounds(juce::roundToInt(18*s),juce::roundToInt(12*s),juce::roundToInt(420*s),juce::roundToInt(34*s));
  stemClose.setBounds(juce::roundToInt(450*s),juce::roundToInt(10*s),juce::roundToInt(34*s),juce::roundToInt(32*s));
  stemExportButton.setBounds(juce::roundToInt(20*s),juce::roundToInt(322*s),juce::roundToInt(472*s),juce::roundToInt(30*s));
- for(int i=0;i<4;++i)
-  stemDragButtons[static_cast<size_t>(i)].setBounds(juce::roundToInt((20+i*119)*s),juce::roundToInt(362*s),juce::roundToInt(112*s),juce::roundToInt(32*s));
+ for(int i=0;i<6;++i)
+  stemDragButtons[static_cast<size_t>(i)].setBounds(juce::roundToInt((20+i*78)*s),juce::roundToInt(362*s),juce::roundToInt(74*s),juce::roundToInt(32*s));
  for(int i=0;i<4;++i){
   const int y=88+i*62;
   stemLabels[static_cast<size_t>(i)].setBounds(juce::roundToInt(24*s),juce::roundToInt(y*s),juce::roundToInt(90*s),juce::roundToInt(28*s));
