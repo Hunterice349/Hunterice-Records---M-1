@@ -478,9 +478,9 @@ void HuntericeRecordsM1AudioProcessorEditor::showStemPanel(int deck){
   stemDragButtons[i].setEnabled(false);
  }
  const auto sourceStemFolder=juce::File(loadedStemSet->directory);
- for(size_t i=4;i<6;++i){
-  const auto stemName=i==4?"guitar":"piano";
-  exportedStemFiles[i]=sourceStemFolder.getChildFile(juce::String(stemName)+".wav");
+ const std::array<juce::String,6> rawStemNames={"drums","bass","other","vocals","guitar","piano"};
+ for(size_t i=0;i<rawStemNames.size();++i){
+  exportedStemFiles[i]=sourceStemFolder.getChildFile(rawStemNames[i]+".wav");
   stemDragButtons[i].setEnabled(exportedStemFiles[i].existsAsFile());
  }
  const juce::String suffix=deck==0?"A":"B";
@@ -616,7 +616,13 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
      ?"5c90dfd2-34c22ccb.th":"955717e8-8726e21a.th";
  if(!duModelDirectory.isDirectory()
     ||!duModelDirectory.getChildFile(checkpoint).existsAsFile()){
-  statusText("DU: selected mode requires local checkpoint "+juce::String(checkpoint)+". Choose the folder containing it.");
+  const auto message="The selected "+juce::String(duModelName=="htdemucs_6s"?"Advanced":"Standard")
+      +" mode cannot start because its offline Demucs checkpoint is missing:\n\n"
+      +duModelDirectory.getChildFile(checkpoint).getFullPathName()
+      +"\n\nUse DU > Choose local Demucs model folder and select the folder that contains this .th file. "
+      +"No WAV files can be generated until the real model is installed.";
+  statusText("DU NOT STARTED — local Demucs model checkpoint is missing.");
+  juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::Warning,"DU model is missing",message);
   return;
  }
  if(!duOutputDirectory.isDirectory()&&!duOutputDirectory.createDirectory()){
@@ -650,8 +656,14 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
     safe->statusText("DU STEM LOAD CANCELLED — deck source changed.");
     return;
    }
-   if(loaded)safe->statusText("DU READY — "+message+" | Open the stem mixer when needed.");
-   else safe->statusText("DU STEM LOAD FAILED — "+error);
+   if(loaded){
+    safe->showStemPanel(deck);
+    safe->statusText("DU READY — "+message+" | Raw WAV stem buttons are ready below.");
+   }else{
+    safe->statusText("DU STEM LOAD FAILED — "+error);
+    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::Warning,
+        "DU stem loading failed",error);
+   }
   });
  });
 }
