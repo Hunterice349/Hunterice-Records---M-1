@@ -725,8 +725,14 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
         deckBufferA.clear(0,chunk); deckBufferA.clear(1,chunk);
         deckBufferB.clear(0,chunk); deckBufferB.clear(1,chunk);
         for (int i=0;i<chunk;++i) {
-            const double sampleA=sourceStartA+static_cast<double>(offset+i)*playbackA*(trackA?trackA->rate/rate:1.0);
-            const double sampleB=sourceStartB+static_cast<double>(offset+i)*playbackB*(trackB?trackB->rate/rate:1.0);
+            double sampleA=sourceStartA+static_cast<double>(offset+i)*playbackA*(trackA?trackA->rate/rate:1.0);
+            double sampleB=sourceStartB+static_cast<double>(offset+i)*playbackB*(trackB?trackB->rate/rate:1.0);
+            // With looping disabled, scratch holds at the source edge instead
+            // of reading silence and wrapping around on the next audio block.
+            if(scratchingA && !loopReadA && trackA)
+                sampleA=m1::scratch::clampScratchSamplePosition(sampleA,trackA->audio.getNumSamples());
+            if(scratchingB && !loopReadB && trackB)
+                sampleB=m1::scratch::clampScratchSamplePosition(sampleB,trackB->audio.getNumSamples());
             if(stemSetA){
              float l=0.0f,r=0.0f;const double stemPosition=sampleA*(stemSetA->rate/(trackA?trackA->rate:stemSetA->rate));
              for(int st=0;st<4;++st){const float level=stemLevelA[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetA->audio[static_cast<size_t>(st)],0,stemPosition,loopReadA,scratchingA)*level;r+=readSample(stemSetA->audio[static_cast<size_t>(st)],1,stemPosition,loopReadA,scratchingA)*level;}}
@@ -777,8 +783,9 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     }
     if(scratchingA && trackA){
         const double duration=static_cast<double>(trackA->audio.getNumSamples())/trackA->rate;
-        double next=scratchStartA+static_cast<double>(totalSamples)/rate*playbackA;
-        if(duration>0.0){next=std::fmod(next,duration);if(next<0.0)next+=duration;}
+        const double next=m1::scratch::advanceScratchPosition(
+            scratchStartA,playbackA,static_cast<double>(totalSamples)/rate,
+            duration,trackA->rate,loopReadA);
         // Publish the rendered head only if the UI has not moved it since the
         // block snapshot. A failed compare/exchange deliberately preserves the
         // newer position supplied by the user's drag.
@@ -787,8 +794,9 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     }
     if(scratchingB && trackB){
         const double duration=static_cast<double>(trackB->audio.getNumSamples())/trackB->rate;
-        double next=scratchStartB+static_cast<double>(totalSamples)/rate*playbackB;
-        if(duration>0.0){next=std::fmod(next,duration);if(next<0.0)next+=duration;}
+        const double next=m1::scratch::advanceScratchPosition(
+            scratchStartB,playbackB,static_cast<double>(totalSamples)/rate,
+            duration,trackB->rate,loopReadB);
         double expected=scratchStartB;
         scratchPositionB.compare_exchange_strong(expected,next,std::memory_order_relaxed);
     }
@@ -924,9 +932,11 @@ void HuntericeRecordsM1AudioProcessor::matchKeyAsync(int deck,std::function<void
  imports.addJob(new M1KeyMatch(*this,deck,std::move(cb)),true);
 }
 void HuntericeRecordsM1AudioProcessor::applyMatchKey(int deck,const m1::KeyResult& ka,const m1::KeyResult& kb){
- keyA.store(ka.tonic);keyB.store(kb.tonic);minorA.store(ka.minor);minorB.store(kb.minor);
+ if(deck<0||deck>1)return;
+ keyA.store(ka.tonic);keyB.store(kb.tonic);
+ minorA.store(ka.minor);minorB.store(kb.minor);
  const auto& from=deck==0?ka:kb;const auto& to=deck==0?kb:ka;
- int shift=m1::findBestMatchShift(from,to);
+ const int shift=m1::findBestMatchShift(from,to);
  (deck==0?pitchShiftA:pitchShiftB).store(static_cast<float>(shift));
 }
 juce::String HuntericeRecordsM1AudioProcessor::getDetectedKey(int deck)const{

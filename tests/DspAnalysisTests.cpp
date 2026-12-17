@@ -2,6 +2,7 @@
 #include "DurationAlignment.h"
 #include "MatchKey.h"
 #include "ScratchPlayback.h"
+#include "signalsmith-stretch/signalsmith-stretch.h"
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -312,6 +313,24 @@ void testMatchKey() {
         check(m1::findBestMatchShift(cKey, dKey) == 2, "Match Key chooses +2 semitones from C to D");
     }
 
+    // Every valid tonic pair must align exactly, regardless of chroma-profile
+    // similarity. The selected deck's detected tonic is the contract of MK.
+    bool allTonicsAlign = true;
+    for (int sourceTonic = 0; sourceTonic < 12; ++sourceTonic) {
+        for (int targetTonic = 0; targetTonic < 12; ++targetTonic) {
+            m1::KeyResult source, target;
+            source.tonic = sourceTonic;
+            target.tonic = targetTonic;
+            int expected = (targetTonic - sourceTonic + 12) % 12;
+            if (expected > 6) expected -= 12;
+            const int shift = m1::findBestMatchShift(source, target);
+            if ((sourceTonic + shift + 12) % 12 != targetTonic ||
+                shift != expected)
+                allTonicsAlign = false;
+        }
+    }
+    check(allTonicsAlign, "Match Key aligns every valid tonic pair by the shortest semitone shift");
+
     juce::AudioBuffer<float> silence(1, static_cast<int>(sr * 5.0));
     silence.clear();
     check(m1::detectKey(silence, sr).tonic == -1, "silence rejected by key detector");
@@ -468,6 +487,130 @@ void testPitchShifterFrequencyAccuracy() {
         check(std::abs(rightFrequency - test.second) <= tolerance,
               "Pitch shifter frequency accuracy for " + std::to_string(static_cast<int>(test.first)) +
               " semitones (right channel)");
+    }
+}
+
+
+void testMatchKeyPitchIsIndependentOfBpmSpeed() {
+    constexpr double baseFrequency = 440.0;
+    constexpr float matchShift = 3.0f;
+    constexpr int sampleCount = static_cast<int>(sr * 3.0);
+    constexpr int blockSize = 512;
+    const std::array<double, 5> playbackSpeeds{{0.5, 0.8, 1.0, 1.25, 2.0}};
+    const double expectedFrequency = baseFrequency * std::pow(2.0, matchShift / 12.0);
+
+    for (const double speed : playbackSpeeds) {
+        m1::PitchShifter shifter;
+        shifter.prepare(sr, blockSize);
+        const float compensation = matchShift -
+            static_cast<float>(12.0 * std::log2(speed));
+        shifter.setSemitones(compensation);
+
+        juce::AudioBuffer<float> audio(2, sampleCount);
+        const double playbackFrequency = baseFrequency * speed;
+        for (int i = 0; i < sampleCount; ++i) {
+            const float sample = 0.35f * std::sin(
+                juce::MathConstants<float>::twoPi *
+                static_cast<float>(playbackFrequency) *
+                static_cast<float>(i) / static_cast<float>(sr));
+            audio.setSample(0, i, sample);
+            audio.setSample(1, i, -sample);
+        }
+
+        juce::AudioBuffer<float> block(2, blockSize);
+        for (int start = 0; start < sampleCount; start += blockSize) {
+            const int count = juce::jmin(blockSize, sampleCount - start);
+            block.copyFrom(0, 0, audio, 0, start, count);
+            block.copyFrom(1, 0, audio, 1, start, count);
+            shifter.process(block, count);
+            audio.copyFrom(0, start, block, 0, 0, count);
+            audio.copyFrom(1, start, block, 1, 0, count);
+        }
+
+        const double measured = estimatePositiveCrossingFrequency(
+            audio, 0, static_cast<int>(sr * 0.6), static_cast<int>(sr * 2.8));
+        const double tolerance = expectedFrequency * 0.04;
+        std::cout << "INFO: Match Key BPM independence speed=" << speed
+                  << ", expected=" << expectedFrequency
+                  << "Hz, measured=" << measured << "Hz\\n";
+        check(std::abs(measured - expectedFrequency) <= tolerance,
+              "Match Key pitch remains constant when BPM playback speed changes");
+    }
+}
+
+
+void testSignalsmithQualityPitchEngine() {
+    constexpr int blockSize = 512;
+    constexpr int totalSamples = static_cast<int>(sr * 4.0);
+    const std::array<float, 3> shifts{{7.0f, -7.0f, -14.6f}};
+    for (const float semitones : shifts) {
+        signalsmith::stretch::SignalsmithStretch<float> shifter(0x4d31);
+        shifter.presetCheaper(2, static_cast<float>(sr), true);
+        shifter.setTransposeSemitones(semitones);
+
+        std::array<std::vector<float>, 2> input{
+            std::vector<float>(blockSize), std::vector<float>(blockSize)};
+        std::array<std::vector<float>, 2> output{
+            std::vector<float>(blockSize), std::vector<float>(blockSize)};
+        std::array<const float*, 2> inputPointers{};
+        std::array<float*, 2> outputPointers{};
+        juce::AudioBuffer<float> rendered(2, totalSamples);
+
+        for (int start = 0; start < totalSamples; start += blockSize) {
+            const int count = juce::jmin(blockSize, totalSamples - start);
+            for (int i = 0; i < count; ++i) {
+                const float sample = 0.3f * std::sin(
+                    juce::MathConstants<float>::twoPi * 440.0f *
+                    static_cast<float>(start + i) / static_cast<float>(sr));
+                input[0][static_cast<size_t>(i)] = sample;
+                input[1][static_cast<size_t>(i)] = -sample;
+            }
+            inputPointers = {{input[0].data(), input[1].data()}};
+            outputPointers = {{output[0].data(), output[1].data()}};
+            shifter.process(inputPointers, count, outputPointers, count);
+            for (int i = 0; i < count; ++i) {
+                rendered.setSample(0, start + i, output[0][static_cast<size_t>(i)]);
+                rendered.setSample(1, start + i, output[1][static_cast<size_t>(i)]);
+            }
+        }
+
+        bool finite = true;
+        float peak = 0.0f;
+        double stereoDot = 0.0;
+        double leftEnergy = 0.0;
+        double rightEnergy = 0.0;
+        for (int i = 0; i < totalSamples; ++i) {
+            const float left = rendered.getSample(0, i);
+            const float right = rendered.getSample(1, i);
+            finite = finite && std::isfinite(left) && std::isfinite(right);
+            peak = juce::jmax(peak, std::abs(left), std::abs(right));
+            stereoDot += static_cast<double>(left) * right;
+            leftEnergy += static_cast<double>(left) * left;
+            rightEnergy += static_cast<double>(right) * right;
+        }
+        // Signalsmith uses a phase-vocoder style process, so independently
+        // analysed channels are not expected to remain sample-identical.
+        // Check the musically relevant stereo relationship (anti-phase
+        // correlation) rather than requiring bit-exact polarity at every
+        // sample, which is not a valid quality criterion for this engine.
+        const double stereoCorrelation = (leftEnergy > 0.0 && rightEnergy > 0.0)
+            ? -stereoDot / std::sqrt(leftEnergy * rightEnergy) : 0.0;
+        check(finite, "Signalsmith output remains finite at " +
+                      std::to_string(static_cast<int>(semitones * 10.0f) / 10) + " semitones");
+        check(peak < 2.0f, "Signalsmith output remains bounded at extreme pitch compensation");
+        check(stereoCorrelation > 0.95,
+              "Signalsmith preserves stereo anti-phase correlation");
+
+        const int analysisStart = static_cast<int>(sr * 1.0);
+        const int analysisEnd = static_cast<int>(sr * 3.5);
+        const double expected = 440.0 * std::pow(2.0, static_cast<double>(semitones) / 12.0);
+        const double measured = estimatePositiveCrossingFrequency(
+            rendered, 0, analysisStart, analysisEnd);
+        std::cout << "INFO: Signalsmith shift=" << semitones
+                  << " expected=" << expected << "Hz measured=" << measured << "Hz\n";
+        check(measured > 0.0 && std::abs(measured - expected) <= expected * 0.04,
+              "Signalsmith pitch accuracy at " +
+              std::to_string(static_cast<int>(semitones * 10.0f) / 10) + " semitones");
     }
 }
 
@@ -657,6 +800,33 @@ void testScratchInputSanitization() {
           "Scratch velocity remains within its supported range");
 }
 
+void testScratchBoundaryPlayback() {
+    constexpr double duration = 1.0;
+    const double lastValid = duration - 1.0 / sr;
+
+    check(m1::scratch::clampScratchSamplePosition(-0.5, 8) == 0.0,
+          "Non-loop scratch sample positions clamp at the beginning");
+    check(m1::scratch::clampScratchSamplePosition(9.0, 8) == 7.0,
+          "Non-loop scratch sample positions clamp at the end");
+
+    check(std::abs(m1::scratch::advanceScratchPosition(
+              0.1, -2.0, 0.1, duration, sr, false)) < 1.0e-12,
+          "Reverse scratch stops at the beginning when looping is disabled");
+    check(std::abs(m1::scratch::advanceScratchPosition(
+              0.95, 2.0, 0.1, duration, sr, false) - lastValid) < 1.0e-12,
+          "Forward scratch stops at the end when looping is disabled");
+    check(std::abs(m1::scratch::advanceScratchPosition(
+              0.1, -2.0, 0.1, duration, sr, true) - 0.9) < 1.0e-12,
+          "Reverse scratch wraps across the beginning when looping is enabled");
+    check(std::abs(m1::scratch::advanceScratchPosition(
+              0.95, 2.0, 0.1, duration, sr, true) - 0.15) < 1.0e-12,
+          "Forward scratch wraps across the end when looping is enabled");
+    check(m1::scratch::advanceScratchPosition(
+              0.5, 1.0, std::numeric_limits<double>::quiet_NaN(),
+              duration, sr, false) == 0.0,
+          "Scratch advancement rejects non-finite block durations");
+}
+
 void testScratchReversePlayback() {
     juce::AudioBuffer<float> ramp(1, 4);
     for (int i = 0; i < 4; ++i)
@@ -776,11 +946,14 @@ int main() {
     testSeekOffsetReanchoring();
     testDeckTransitionFadeIn();
     testScratchInputSanitization();
+    testScratchBoundaryPlayback();
     testScratchReversePlayback();
     testScratchCubicInterpolation();
     testPitchShifterRejectsNonFiniteControls();
     testPitchShifterScratchTransition();
     testPitchShifterFrequencyAccuracy();
+    testMatchKeyPitchIsIndependentOfBpmSpeed();
+    testSignalsmithQualityPitchEngine();
     testPitchShifterStereoImageCoherence();
     testPitchShifterTransitionClickSafety();
     testPitchShifterNonFiniteInputAndBlockStress();

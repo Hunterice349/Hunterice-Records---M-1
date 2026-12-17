@@ -83,7 +83,7 @@ target_sources(M1DspTests PRIVATE
   tests/DspAnalysisTests.cpp
   Source/BpmEngine.cpp Source/BpmEngine.h
   Source/MatchKey.cpp Source/MatchKey.h)
-target_include_directories(M1DspTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
+target_include_directories(M1DspTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Source ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty)
 target_compile_definitions(M1DspTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_REPORT_APP_USAGE=0)
 target_link_libraries(M1DspTests PRIVATE
   juce::juce_audio_basics juce::juce_dsp

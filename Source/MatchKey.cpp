@@ -121,40 +121,22 @@ KeyResult detectKey(const juce::AudioBuffer<float>& audio, double sampleRate) {
 }
 
 int findBestMatchShift(const KeyResult& source,const KeyResult& target) noexcept {
-    if(source.tonic<0 || target.tonic<0) return 0;
-    double sourceEnergy=0.0,targetEnergy=0.0;
-    for(int i=0;i<12;++i) {
-        sourceEnergy+=static_cast<double>(source.chroma[static_cast<size_t>(i)])*source.chroma[static_cast<size_t>(i)];
-        targetEnergy+=static_cast<double>(target.chroma[static_cast<size_t>(i)])*target.chroma[static_cast<size_t>(i)];
-    }
-    if(sourceEnergy<1.0e-12 || targetEnergy<1.0e-12) {
-        int fallback=(target.tonic-source.tonic+12)%12;
-        if(fallback>6) fallback-=12;
-        return fallback;
-    }
-    const double norm=std::sqrt(sourceEnergy*targetEnergy);
-    int bestShift=0;
-    double bestScore=-1.0e9;
-    for(int shift=-6;shift<=6;++shift) {
-        double score=0.0;
-        for(int note=0;note<12;++note) {
-            const int shifted=(note+shift+12)%12;
-            score+=static_cast<double>(source.chroma[static_cast<size_t>(note)])*
-                   target.chroma[static_cast<size_t>(shifted)];
-        }
-        score/=norm;
-        const int shiftedTonic=(source.tonic+shift+12)%12;
-        if(shiftedTonic==target.tonic) score+=0.12;
-        // Prefer a small move only when the tonal-fit scores are effectively tied.
-        score-=0.0015*std::abs(shift);
-        if(score>bestScore) { bestScore=score; bestShift=shift; }
-    }
-    return bestShift;
+    if(source.tonic<0 || source.tonic>11 || target.tonic<0 || target.tonic>11)
+        return 0;
+
+    // Match Key is a key-alignment control: the selected deck's tonic must
+    // land exactly on the reference deck's tonic. Chroma similarity is useful
+    // for estimating a key, but must never override the detected tonic here;
+    // doing so could choose a non-zero-looking tonal fit that leaves the
+    // selected deck in a different key (or choose zero for unlike tonics).
+    int shift=(target.tonic-source.tonic+12)%12;
+    if(shift>6) shift-=12;
+    return shift;
 }
 
 void PitchShifter::prepare(double sr, int) {
-    // Host sample rates should be valid, but keep the DSP state deterministic
-    // if a test harness or a misbehaving host supplies NaN/Inf.
+    // Match Key uses the established 20 ms ratio smoothing to avoid
+    // discontinuities when the requested interval changes.
     sampleRate=std::isfinite(sr)
         ? juce::jlimit(8000.0,192000.0,sr)
         : 48000.0;
@@ -171,8 +153,6 @@ void PitchShifter::reset() noexcept {
 }
 
 void PitchShifter::setSemitones(float semitones) noexcept {
-    // Reject non-finite automation/control values rather than allowing NaN
-    // to poison the ratio smoother and every subsequent audio block.
     if(!std::isfinite(semitones)) {
         targetRatio=1.0f;
         return;
@@ -190,8 +170,6 @@ void PitchShifter::process(juce::AudioBuffer<float>& buffer, int numSamples) noe
     const float safeDelay=juce::jmin(delayLength,static_cast<float>(ringSize-4));
     const float smoothing=1.0f-smoothingCoefficient;
 
-    // Smooth the pitch ratio per sample. This keeps automation and Match Key
-    // updates from abruptly reversing the delay-head motion at block edges.
     for(int i=0;i<samplesToProcess;++i) {
         ratio+=(targetRatio-ratio)*smoothing;
         const float phaseStep=juce::jlimit(
@@ -248,4 +226,4 @@ void PitchShifter::process(juce::AudioBuffer<float>& buffer, int numSamples) noe
     }
 }
 
-}
+} // namespace m1
