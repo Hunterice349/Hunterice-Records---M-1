@@ -1085,12 +1085,17 @@ void HuntericeRecordsM1AudioProcessor::setStateInformation(const void*d,int n){
  auto ap=s.getProperty("aPath").toString(),bp=s.getProperty("bPath").toString();
  auto asp=s.getProperty("aStemPath").toString(),bsp=s.getProperty("bStemPath").toString();
  const double av=s.getProperty("aBpm",120.0),bv=s.getProperty("bBpm",120.0);
+ // M-1 now has one shared target BPM. Older sessions may contain different
+ // per-deck values, so restore Deck A's saved target as the common value
+ // (falling back to Deck B only if A's value is invalid).
+ const double commonBpm=std::isfinite(av)?juce::jlimit(20.0,400.0,av)
+     :(std::isfinite(bv)?juce::jlimit(20.0,400.0,bv):120.0);
  const int savedDurationMode=juce::jlimit(0,1,static_cast<int>(s.getProperty("durationAlignmentMode",0)));
  const bool al=s.getProperty("aLoop",false),bl=s.getProperty("bLoop",false);
  setEditorSize(static_cast<int>(s.getProperty("editorWidth",1032)),static_cast<int>(s.getProperty("editorHeight",576)));
  for(auto*k:{"aPath","bPath","aStemPath","bStemPath","aBpm","bBpm","durationAlignmentMode","aLoop","bLoop","editorWidth","editorHeight"})s.removeProperty(k,nullptr);
- parameters.replaceState(s);bpmA.store(av);bpmB.store(bv);durationAlignmentMode.store(savedDurationMode,std::memory_order_relaxed);loopA.store(al);loopB.store(bl);bpmOffsetA.store(0.0);bpmOffsetB.store(0.0);
- restorePath(0,ap,av,asp);restorePath(1,bp,bv,bsp);
+ parameters.replaceState(s);bpmA.store(commonBpm);bpmB.store(commonBpm);durationAlignmentMode.store(savedDurationMode,std::memory_order_relaxed);loopA.store(al);loopB.store(bl);bpmOffsetA.store(0.0);bpmOffsetB.store(0.0);
+ restorePath(0,ap,commonBpm,asp);restorePath(1,bp,commonBpm,bsp);
 }
 juce::AudioProcessorEditor* HuntericeRecordsM1AudioProcessor::createEditor(){return new HuntericeRecordsM1AudioProcessorEditor(*this);}
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter(){return new HuntericeRecordsM1AudioProcessor();}
