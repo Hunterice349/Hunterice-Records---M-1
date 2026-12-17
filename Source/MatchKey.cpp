@@ -165,7 +165,7 @@ void PitchShifter::prepare(double sr, int) {
 void PitchShifter::reset() noexcept {
     for(auto& channel:delay) channel.fill(0.0f);
     writePosition={{0,0}};
-    phase={{0.0f,0.5f}};
+    phase={{0.0f,0.0f}};
     ratio=1.0f;
     targetRatio=1.0f;
 }
