@@ -675,7 +675,7 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
   if(!safe)return;
   if(!ok){safe->statusText("DU FAILED ON DECK "+juce::String(deck==0?"A":"B")+" — "+message);return;}
   if(safe->proc.getTrack(deck)!=sourceTrack){safe->statusText("DU cancelled: source deck changed during separation.");return;}
-  const auto folder=outputDirectory.getChildFile(juce::File(sourcePath).getFileNameWithoutExtension());
+  const auto folder=outputDirectory.getChildFile(juce::File(sourcePath).getFileNameWithoutExtension()+"_Deck_"+(deck==0?juce::String("A"):juce::String("B")));
   safe->statusText("DU: loading Deck "+juce::String(deck==0?"A":"B")+" stems...");
   safe->proc.loadStemSetAsync(deck,folder,[safe,deck,sourceTrack,outputDirectory,message](bool loaded,juce::String error){
    if(!safe)return;
@@ -685,7 +685,7 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
    juce::StringArray files;
    for(int d=0;d<2;++d){
     const auto track=safe->proc.getTrack(d);if(!track)continue;
-    const auto deckFolder=outputDirectory.getChildFile(juce::File(track->path).getFileNameWithoutExtension());
+    const auto deckFolder=outputDirectory.getChildFile(juce::File(track->path).getFileNameWithoutExtension()+"_Deck_"+(d==0?juce::String("A"):juce::String("B")));
     for(const auto* stem:{"drums","bass","other","vocals"}){
      const auto file=deckFolder.getChildFile(juce::String(stem)+".wav");
      if(file.existsAsFile())files.add(file.getFullPathName());
