@@ -189,6 +189,7 @@ private:
  AnimatedImageButton du;
  juce::ToggleButton loopA{"LOOP A"},loopB{"LOOP B"};
  BpmDisplay bpmA,bpmB;
+ juce::TextButton repeatDurationMode{"REPEAT"},stretchDurationMode{"STRETCH"};
  juce::Label status;
  RackPanel dPanel,stemPanel;
  juce::Label stemTitle;
