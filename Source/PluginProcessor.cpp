@@ -991,7 +991,17 @@ double HuntericeRecordsM1AudioProcessor::position(int i)const{
  if((i==0?scratchActiveA:scratchActiveB).load(std::memory_order_relaxed))
   return juce::jlimit(0.0,d,(i==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed));
  const double raw=juce::jmax(0.0,hostTime.load()*getPlaybackRatio(i)+(i==0?seekA:seekB).load());
- return isLoopEnabled(i)?std::fmod(raw,d):juce::jlimit(0.0,d,raw);
+ bool autoRepeat=false;
+ if(getDurationAlignmentMode()==m1::DurationAlignmentMode::RepeatShort){
+  const auto aTrack=std::atomic_load(&a),bTrack=std::atomic_load(&b);
+  if(aTrack&&bTrack&&aTrack->rate>0.0&&bTrack->rate>0.0){
+   const double durationA=static_cast<double>(aTrack->audio.getNumSamples())/aTrack->rate/getPlaybackRatio(0);
+   const double durationB=static_cast<double>(bTrack->audio.getNumSamples())/bTrack->rate/getPlaybackRatio(1);
+   const auto alignment=m1::calculateDurationAlignment(durationA,durationB,m1::DurationAlignmentMode::RepeatShort);
+   autoRepeat=alignment.valid&&alignment.repeatCount>1&&((i==0&&durationA<durationB)||(i==1&&durationB<durationA));
+  }
+ }
+ return (isLoopEnabled(i)||autoRepeat)?std::fmod(raw,d):juce::jlimit(0.0,d,raw);
 }
 void HuntericeRecordsM1AudioProcessor::beginScratch(int i,double seconds){
  if(i<0||i>1)return;
