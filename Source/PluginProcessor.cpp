@@ -779,8 +779,9 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     }
     if(scratchingA && trackA){
         const double duration=static_cast<double>(trackA->audio.getNumSamples())/trackA->rate;
-        double next=scratchStartA+static_cast<double>(totalSamples)/rate*playbackA;
-        if(duration>0.0){next=std::fmod(next,duration);if(next<0.0)next+=duration;}
+        const double next=m1::scratch::advanceScratchPosition(
+            scratchStartA,static_cast<double>(totalSamples)/rate*playbackA,
+            duration,trackA->rate,loopA.load(std::memory_order_relaxed));
         // Publish the rendered head only if the UI has not moved it since the
         // block snapshot. A failed compare/exchange deliberately preserves the
         // newer position supplied by the user's drag.
@@ -789,8 +790,9 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     }
     if(scratchingB && trackB){
         const double duration=static_cast<double>(trackB->audio.getNumSamples())/trackB->rate;
-        double next=scratchStartB+static_cast<double>(totalSamples)/rate*playbackB;
-        if(duration>0.0){next=std::fmod(next,duration);if(next<0.0)next+=duration;}
+        const double next=m1::scratch::advanceScratchPosition(
+            scratchStartB,static_cast<double>(totalSamples)/rate*playbackB,
+            duration,trackB->rate,loopB.load(std::memory_order_relaxed));
         double expected=scratchStartB;
         scratchPositionB.compare_exchange_strong(expected,next,std::memory_order_relaxed);
     }
