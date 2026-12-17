@@ -172,6 +172,25 @@ void testDurationAlignmentModes() {
     check(std::abs(unsupportedStretch - 0.5) < 1.0e-9,
           "STRETCH does not desynchronise the playhead when the renderer cannot reach the requested rate");
 
+    const double stretchDeckB = m1::durationAlignedPlaybackRatio(
+        1.0, 60.0, 30.0, 1, m1::DurationAlignmentMode::PitchPreservingStretch);
+    const double unchangedLongerDeck = m1::durationAlignedPlaybackRatio(
+        1.0, 60.0, 30.0, 0, m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(std::abs(stretchDeckB - 0.5) < 1.0e-9,
+          "STRETCH applies the duration correction to Deck B when Deck B is shorter");
+    check(std::abs(unchangedLongerDeck - 1.0) < 1.0e-9,
+          "STRETCH leaves the longer deck at its common-BPM playback rate");
+
+    const double repeatModeRate = m1::durationAlignedPlaybackRatio(
+        1.25, 30.0, 60.0, 0, m1::DurationAlignmentMode::RepeatShort);
+    check(std::abs(repeatModeRate - 1.25) < 1.0e-9,
+          "REPEAT never applies the STRETCH playback-rate correction");
+    const double invalidBaseRate = m1::durationAlignedPlaybackRatio(
+        std::numeric_limits<double>::quiet_NaN(), 30.0, 60.0, 0,
+        m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(std::abs(invalidBaseRate - 1.0) < 1.0e-9,
+          "Duration playback guard replaces a non-finite base rate with unity");
+
     const auto invalid = m1::calculateDurationAlignment(
         0.0, 60.0, m1::DurationAlignmentMode::PitchPreservingStretch);
     check(!invalid.valid,
