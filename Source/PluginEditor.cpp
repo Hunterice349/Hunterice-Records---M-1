@@ -217,8 +217,7 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
   const float angle=(value-0.5f)*3.0f*juce::MathConstants<float>::halfPi;
   g.saveState();
   g.addTransform(juce::AffineTransform::rotation(angle,centre.x,centre.y));
-  g.drawImageWithin(skinImage,0,0,getWidth(),getHeight(),
-                    juce::RectanglePlacement::centred);
+  g.drawImageWithin(skinImage,0,0,getWidth(),getHeight(),                    juce::RectanglePlacement::centred);
   g.restoreState();
   return;
  }
@@ -260,27 +259,6 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::
  valueEditor.setText(juce::String(getValue(),3),juce::dontSendNotification);
  valueEditor.setBounds(getLocalBounds().withSizeKeepingCentre(76,24));
  valueEditor.setVisible(true);valueEditor.toFront(true);valueEditor.showEditor();
-}
-void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDown(const juce::MouseEvent& e){
- juce::Slider::mouseDown(e);
- if(!scratchGesture)return;
- scratchStartY=e.position.y;scratchLastDelta=0.0;
- scratchLastTimeMs=juce::Time::getMillisecondCounterHiRes();
- scratchGesture(0,0.0,0.0);
-}
-void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDrag(const juce::MouseEvent& e){
- juce::Slider::mouseDrag(e);
- if(!scratchGesture)return;
- const double delta=-(static_cast<double>(e.position.y)-scratchStartY)*0.01;
- const double now=juce::Time::getMillisecondCounterHiRes();
- const double dt=juce::jmax(0.001,(now-scratchLastTimeMs)*0.001);
- const double velocity=(delta-scratchLastDelta)/dt;
- scratchGesture(1,delta,velocity);
- scratchLastDelta=delta;scratchLastTimeMs=now;
-}
-void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseUp(const juce::MouseEvent& e){
- juce::Slider::mouseUp(e);
- if(scratchGesture)scratchGesture(2,scratchLastDelta,0.0);
 }
 void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDown(const juce::MouseEvent& e){
  juce::Slider::mouseDown(e);
@@ -437,8 +415,7 @@ void HuntericeRecordsM1AudioProcessorEditor::paint(juce::Graphics&g){
      juce::Colour(0xff171e25),body.getRight(),body.getBottom(),false));
  g.fillRoundedRectangle(body,9.0f);
 
- const auto artwork=body.reduced(2.5f);
- if(chassis.isValid()){
+ const auto artwork=body.reduced(2.5f); if(chassis.isValid()){
   g.saveState();
   juce::Path clip;
   clip.addRoundedRectangle(artwork,6.5f);
@@ -697,20 +674,4 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
    }else safe->statusText("DU finished, but not all eight WAV files were found.");
   });
  });
-}
-
-void HuntericeRecordsM1AudioProcessorEditor::statusText(juce::String s){status.setText(s,juce::dontSendNotification);}
-void HuntericeRecordsM1AudioProcessorEditor::timerCallback(){
- proc.collectRetired();
- if(!bpmA.isBeingEdited())bpmA.setText(juce::String(proc.getBpm(0),1),juce::dontSendNotification);
- if(!bpmB.isBeingEdited())bpmB.setText(juce::String(proc.getBpm(1),1),juce::dontSendNotification);
- const bool dawSync=proc.isHostBpmAvailable();
- bpmA.setEditable(true,false,false);bpmB.setEditable(true,false,false);
- downA.setEnabled(true);upA.setEnabled(true);downB.setEnabled(true);upB.setEnabled(true);
- const auto syncLabel=dawSync?"DAW SYNC":"PLUGIN BPM — DAW INDEPENDENT";
- bpmA.setTooltip(juce::String(syncLabel)+" | Shared A/B duration | Detected: "+juce::String(proc.getDetectedBpm(0),1)+" BPM | Target: "+juce::String(proc.getBpm(0),1)+" BPM");
- bpmB.setTooltip(juce::String(syncLabel)+" | Shared A/B duration | Detected: "+juce::String(proc.getDetectedBpm(1),1)+" BPM | Target: "+juce::String(proc.getBpm(1),1)+" BPM");
- const auto* autoParam=proc.parameters.getRawParameterValue(selectedDeck==0?"dAutoA":"dAutoB");
- dSliders[0].setEnabled(autoParam==nullptr||autoParam->load()<0.5f);
- repaint();
 }
