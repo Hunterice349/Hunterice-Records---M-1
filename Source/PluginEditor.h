@@ -188,8 +188,8 @@ private:
  juce::Label stemTitle;
  AnimatedTextButton stemClose{"×"};
  juce::TextButton stemExportButton{"EXPORT PROCESSED STEMS"};
- std::array<juce::TextButton,4> stemDragButtons;
- std::array<juce::File,4> exportedStemFiles;
+ std::array<juce::TextButton,6> stemDragButtons;
+ std::array<juce::File,6> exportedStemFiles;
  std::array<juce::Slider,4> stemSliders;
  std::array<juce::Label,4> stemLabels;
  std::array<juce::ToggleButton,4> stemMuteButtons,stemSoloButtons;
@@ -207,6 +207,7 @@ private:
  std::unique_ptr<juce::FileChooser> chooser;
  std::unique_ptr<juce::FileChooser> duChooser;
  juce::File duModelDirectory,duOutputDirectory;
+ juce::String duModelName{"htdemucs"};
  int selectedDeck=0;
  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HuntericeRecordsM1AudioProcessorEditor)
 };
