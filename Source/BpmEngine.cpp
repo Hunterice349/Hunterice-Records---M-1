@@ -8,7 +8,7 @@ BpmResult detectBpm(const juce::AudioBuffer<float>& audio, double sampleRate) {
     if (audio.getNumSamples() < 2 || audio.getNumChannels() < 1 ||
         !std::isfinite(sampleRate) || sampleRate < 8000.0) return result;
     constexpr int hop=512, window=1024;
-    constexpr double minBpm=60.0, maxBpm=200.0;
+    constexpr double minBpm=30.0, maxBpm=240.0;
     const int frames=audio.getNumSamples()/hop;
     if(frames<8) return result;
     std::vector<float> envelope(static_cast<size_t>(frames),0.0f);
