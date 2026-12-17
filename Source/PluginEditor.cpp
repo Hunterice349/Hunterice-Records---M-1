@@ -69,7 +69,7 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  for(int deck=0;deck<2;++deck){
   auto*screen=deck==0?&bpmA:&bpmB;
   screen->setEditable(true,false,false);
-  screen->setTooltip("Shared-duration alignment: A/B target BPMs jointly determine one common playback length. DAW tempo does not affect playback or Scratch.");
+  screen->setTooltip("M-1 shared target BPM: both decks follow the selected tempo. DAW tempo does not affect playback.");
   screen->onEditorHide=[this,deck,screen]{
    auto t=screen->getText().trim().replace(",",".");
    const auto numericBody=(t.startsWithChar('+')||t.startsWithChar('-'))?t.substring(1):t;
@@ -85,18 +85,6 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  const char*ids[]={"color","scratch","mixA","panA","mixB","panB"};
  juce::Slider*sl[]={&color,&scratch,&mixA,&panA,&mixB,&panB};
  for(int i=0;i<6;++i)attach[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.parameters,ids[i],*sl[i]);
- scratch.setScratchGestureCallback([this](int phase,double delta,double velocity){
-  if(phase==0){
-   scratchOriginA=proc.position(0);scratchOriginB=proc.position(1);
-   if(proc.getTrack(0))proc.beginScratch(0,scratchOriginA);
-   if(proc.getTrack(1))proc.beginScratch(1,scratchOriginB);
-  }else if(phase==1){
-   if(proc.getTrack(0))proc.updateScratch(0,scratchOriginA+delta,velocity);
-   if(proc.getTrack(1))proc.updateScratch(1,scratchOriginB+delta,velocity);
-  }else{
-   proc.endScratch(0);proc.endScratch(1);
-  }
- });
  scratch.setScratchGestureCallback([this](int phase,double delta,double velocity){
   if(phase==0){
    scratchOriginA=proc.position(0);scratchOriginB=proc.position(1);
