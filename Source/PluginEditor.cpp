@@ -309,7 +309,6 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseUp(const juce::MouseEven
  }
  scratchGesture(2,scratchLastDelta,0.0);
 }
-}
 
 void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
  auto r=getLocalBounds().toFloat();
