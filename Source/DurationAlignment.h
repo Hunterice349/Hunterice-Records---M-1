@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include <cmath>
+#include <limits>
 
 namespace m1 {
 
@@ -15,8 +16,9 @@ struct DurationAlignment {
     bool valid = false;
 };
 
-// A repeat is allowed only for a near-integer duration ratio. This avoids
-// cutting a phrase at an arbitrary point or silently changing its structure.
+// Repeat the shorter deck until the longer deck reaches its end. The final
+// repetition may be partial, but the original source is always played in full
+// at least once; non-integer duration ratios must not disable synchronization.
 inline DurationAlignment calculateDurationAlignment(double durationA,
                                                       double durationB,
                                                       DurationAlignmentMode mode) noexcept {
@@ -31,13 +33,14 @@ inline DurationAlignment calculateDurationAlignment(double durationA,
     const double ratio = longer / shorter;
 
     if (mode == DurationAlignmentMode::RepeatShort) {
-        const int repeats = juce::jmax(1, juce::roundToInt(ratio));
-        // Permit only clean integer relationships (1x..8x).
-        if (repeats <= 8 && std::abs(ratio - static_cast<double>(repeats)) <= 0.01) {
-            result.repeatCount = repeats;
-        } else {
-            result.valid = false;
-        }
+        // Number of passes needed to cover the common timeline. Playback
+        // wraps continuously and the longer deck defines the exact end time.
+        // Saturate the display/count field for pathological duration ratios;
+        // the audio renderer itself uses a wrap flag, not this integer loop.
+        const double requiredPasses = std::ceil(ratio);
+        result.repeatCount = requiredPasses >= static_cast<double>(std::numeric_limits<int>::max())
+            ? std::numeric_limits<int>::max()
+            : juce::jmax(1, static_cast<int>(requiredPasses));
         return result;
     }
 
