@@ -53,11 +53,11 @@ public:
     set->samples=static_cast<int>(reader->lengthInSamples);
     // Keep stem decoding bounded: four stereo float buffers can otherwise
     // consume hundreds of MiB and destabilise a DAW on long source material.
-    constexpr std::uint64_t maxStemBytes=384ull*1024ull*1024ull;
+    constexpr std::uint64_t maxStemBytes=448ull*1024ull*1024ull;
     const auto requiredBytes=static_cast<std::uint64_t>(set->samples)
         *4ull /* stems */ *2ull /* stereo */ *sizeof(float);
     if(requiredBytes>maxStemBytes){
-     error="Stem set exceeds the 384 MiB in-memory playback limit. Use a shorter source track.";
+     error="Stem set exceeds the 448 MiB in-memory playback limit. Use a shorter source track.";
      break;
     }
    }else if(std::abs(reader->sampleRate-set->rate)>0.01||std::abs(static_cast<double>(reader->lengthInSamples-set->samples))>2.0){error="Stem files do not have matching sample rates and lengths.";break;}
