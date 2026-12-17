@@ -92,6 +92,16 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  stemTitle.setColour(juce::Label::textColourId,juce::Colour(0xffe9f4fb));
  stemTitle.setFont(juce::Font(juce::FontOptions(19.0f,juce::Font::bold)));stemPanel.addAndMakeVisible(stemTitle);
  style(stemClose);stemPanel.addAndMakeVisible(stemClose);stemClose.onClick=[this]{hideStemPanel();};
+ style(stemExportButton);stemPanel.addAndMakeVisible(stemExportButton);
+ stemExportButton.onClick=[this]{exportStemFiles();};
+ const std::array<juce::String,4> dragNames={"DRAG DRUMS","DRAG BASS","DRAG OTHER","DRAG VOCALS"};
+ for(size_t i=0;i<4;++i){
+  stemDragButtons[i].setButtonText(dragNames[i]);
+  style(stemDragButtons[i]);
+  stemDragButtons[i].setEnabled(false);
+  stemPanel.addAndMakeVisible(stemDragButtons[i]);
+  stemDragButtons[i].onClick=[this,i]{dragExportedStem(static_cast<int>(i));};
+ }
  const std::array<juce::String,4> stemNames={"DRUMS","BASS","OTHER","VOCALS"};
  for(size_t i=0;i<4;++i){
   stemLabels[i].setText(stemNames[i],juce::dontSendNotification);
@@ -405,7 +415,7 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
  b(dButtonB,842,525,72,64);b(bpmB,924,530,76,52);b(downB,1007,528,42,58);b(upB,1055,528,42,58);b(mkB,1105,525,70,64);
  b(mixA,188,610,96,96);b(panA,392,610,96,96);b(mixB,837,610,96,96);b(panB,1043,610,96,96);
  b(du,602,526,142,142);b(status,470,732,440,20);
- b(dPanel,430,155,516,420);b(stemPanel,438,190,500,360);
+ b(dPanel,430,155,516,420);b(stemPanel,438,170,520,420);
 
  // Scale typography and the D-rack's internal layout with the chassis too.
  const float fs=juce::jmax(8.0f,11.0f*s);
@@ -420,6 +430,9 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
  stemTitle.setFont(juce::Font(juce::FontOptions(19.0f*s,juce::Font::bold)));
  stemTitle.setBounds(juce::roundToInt(18*s),juce::roundToInt(12*s),juce::roundToInt(420*s),juce::roundToInt(34*s));
  stemClose.setBounds(juce::roundToInt(450*s),juce::roundToInt(10*s),juce::roundToInt(34*s),juce::roundToInt(32*s));
+ stemExportButton.setBounds(juce::roundToInt(20*s),juce::roundToInt(322*s),juce::roundToInt(472*s),juce::roundToInt(30*s));
+ for(int i=0;i<4;++i)
+  stemDragButtons[static_cast<size_t>(i)].setBounds(juce::roundToInt((20+i*119)*s),juce::roundToInt(362*s),juce::roundToInt(112*s),juce::roundToInt(32*s));
  for(int i=0;i<4;++i){
   const int y=88+i*62;
   stemLabels[static_cast<size_t>(i)].setBounds(juce::roundToInt(24*s),juce::roundToInt(y*s),juce::roundToInt(90*s),juce::roundToInt(28*s));
@@ -457,6 +470,10 @@ void HuntericeRecordsM1AudioProcessorEditor::hideDPanel(){dPanel.setVisible(fals
 void HuntericeRecordsM1AudioProcessorEditor::showStemPanel(int deck){
  if(!proc.getStemSet(deck)){statusText("No separated stems are loaded for this deck.");return;}
  stemDeck=deck;stemAttachments={};stemMuteAttachments={};stemSoloAttachments={};
+ for(size_t i=0;i<4;++i){
+  exportedStemFiles[i]={};
+  stemDragButtons[i].setEnabled(false);
+ }
  const juce::String suffix=deck==0?"A":"B";
  const std::array<juce::String,4> names={"Drums","Bass","Other","Vocals"};
  for(size_t i=0;i<4;++i){
@@ -469,6 +486,39 @@ void HuntericeRecordsM1AudioProcessorEditor::showStemPanel(int deck){
  statusText("DU STEM MIXER — DECK "+suffix);
 }
 void HuntericeRecordsM1AudioProcessorEditor::hideStemPanel(){stemPanel.setVisible(false);statusText("M-1 READY");}
+
+void HuntericeRecordsM1AudioProcessorEditor::exportStemFiles(){
+ if(!proc.getStemSet(stemDeck)){statusText("DU EXPORT: no loaded stem set for this deck.");return;}
+ stemExportButton.setEnabled(false);
+ for(auto& button:stemDragButtons)button.setEnabled(false);
+ statusText("DU EXPORT: rendering four processed WAV stems with MK, shared BPM, Stem Mixer, D Rack, Color, Mix and Pan...");
+ juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
+ const int deck=stemDeck;
+ proc.exportProcessedStemsAsync(deck,duOutputDirectory,[safe,deck](bool ok,juce::String message){
+  if(!safe)return;
+  safe->stemExportButton.setEnabled(true);
+  if(!ok){safe->statusText("DU EXPORT FAILED — "+message);return;}
+  const juce::String suffix=deck==0?"A":"B";
+  const auto folder=safe->duOutputDirectory.getChildFile("M-1 Deck "+suffix+" Processed");
+  const juce::StringArray names={"Drums","Bass","Other","Vocals"};
+  bool allExist=true;
+  for(int i=0;i<4;++i){
+   safe->exportedStemFiles[static_cast<size_t>(i)]=folder.getChildFile("Deck_"+suffix+"_"+names[i]+"_Processed.wav");
+   const bool exists=safe->exportedStemFiles[static_cast<size_t>(i)].existsAsFile();
+   safe->stemDragButtons[static_cast<size_t>(i)].setEnabled(exists);
+   allExist=allExist&&exists;
+  }
+  safe->statusText(allExist?"DU EXPORT READY — drag each processed stem button directly into your DAW.": "DU EXPORT WARNING — one or more WAV files are missing.");
+ });
+}
+void HuntericeRecordsM1AudioProcessorEditor::dragExportedStem(int index){
+ if(index<0||index>=4)return;
+ const auto file=exportedStemFiles[static_cast<size_t>(index)];
+ if(!file.existsAsFile()){statusText("Export this deck's processed stems first.");return;}
+ juce::StringArray files;files.add(file.getFullPathName());
+ juce::DragAndDropContainer::performExternalDragDropOfFiles(files,false,this);
+}
+
 
 void HuntericeRecordsM1AudioProcessorEditor::loadDroppedFile(int i,const juce::File&f){
  if(i<0||i>1||!f.existsAsFile())return;
