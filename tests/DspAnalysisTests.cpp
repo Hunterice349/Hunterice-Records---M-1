@@ -198,7 +198,7 @@ void testDurationAlignmentModes() {
 }
 
 void testBpm() {
-    const std::vector<double> tempos{60.0, 75.0, 90.0, 100.0, 120.0, 128.0, 140.0, 160.0, 200.0};
+    const std::vector<double> tempos{30.0, 40.0, 50.0, 55.0, 60.0, 75.0, 90.0, 100.0, 120.0, 128.0, 140.0, 160.0, 200.0, 220.0, 240.0};
     for (double expected : tempos) {
         auto audio = makeRhythm(expected, 30.0);
         const auto result = m1::detectBpm(audio, sr);
@@ -690,7 +690,7 @@ void testScratchCubicInterpolation() {
 }
 
 void testBpmBoundaries() {
-    const std::vector<double> boundaryTempos{62.0, 65.0, 100.0, 175.0};
+    const std::vector<double> boundaryTempos{30.0, 40.0, 50.0, 62.0, 65.0, 100.0, 175.0, 220.0, 240.0};
     for (double expected : boundaryTempos) {
         auto audio = makeRhythm(expected, 30.0);
         const auto result = m1::detectBpm(audio, sr);
