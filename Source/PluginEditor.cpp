@@ -69,7 +69,7 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  for(int deck=0;deck<2;++deck){
   auto*screen=deck==0?&bpmA:&bpmB;
   screen->setEditable(true,false,false);
-  screen->setTooltip("Shared-duration alignment: A/B target BPMs jointly determine one common playback length. DAW tempo does not affect playback or Scratch.");
+  screen->setTooltip("M-1 shared target BPM: both decks follow the selected tempo. DAW tempo does not affect playback.");
   screen->onEditorHide=[this,deck,screen]{
    auto t=screen->getText().trim().replace(",",".");
    const auto numericBody=(t.startsWithChar('+')||t.startsWithChar('-'))?t.substring(1):t;
@@ -85,6 +85,18 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  const char*ids[]={"color","scratch","mixA","panA","mixB","panB"};
  juce::Slider*sl[]={&color,&scratch,&mixA,&panA,&mixB,&panB};
  for(int i=0;i<6;++i)attach[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.parameters,ids[i],*sl[i]);
+ scratch.setScratchGestureCallback([this](int phase,double delta,double velocity){
+  if(phase==0){
+   scratchOriginA=proc.position(0);scratchOriginB=proc.position(1);
+   if(proc.getTrack(0))proc.beginScratch(0,scratchOriginA);
+   if(proc.getTrack(1))proc.beginScratch(1,scratchOriginB);
+  }else if(phase==1){
+   if(proc.getTrack(0))proc.updateScratch(0,scratchOriginA+delta,velocity);
+   if(proc.getTrack(1))proc.updateScratch(1,scratchOriginB+delta,velocity);
+  }else{
+   proc.endScratch(0);proc.endScratch(1);
+  }
+ });
 
  addAndMakeVisible(dPanel);dPanel.setVisible(false);dPanel.setAlwaysOnTop(true);
  addAndMakeVisible(stemPanel);stemPanel.setVisible(false);stemPanel.setAlwaysOnTop(true);
@@ -160,9 +172,9 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   statusText("MATCH KEY - analysing both tracks...");
   proc.matchKeyAsync(1,[safe](bool ok,juce::String message){if(safe)safe->statusText(ok?message:"MATCH KEY FAILED - "+message);});
  };
- du.setTooltip("Offline DU: separate the selected deck into drums, bass, other and vocals");
- du.onClick=[this]{showDUMenu();};
- statusText("M-1 READY — click a deck screen to load audio.");startTimerHz(24);
+ du.setTooltip("One click: separate Deck A, then Deck B, and prepare all stems for the FL Studio Playlist");
+ du.onClick=[this]{runDU(0);};
+ statusText("M-1 READY — click a deck screen to load audio.");startTimerHz(60);
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::M1ButtonLookAndFeel::drawButtonBackground(
@@ -193,8 +205,7 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::paint(juce::Graphics& g){
   const float angle=(value-0.5f)*3.0f*juce::MathConstants<float>::halfPi;
   g.saveState();
   g.addTransform(juce::AffineTransform::rotation(angle,centre.x,centre.y));
-  g.drawImageWithin(skinImage,0,0,getWidth(),getHeight(),
-                    juce::RectanglePlacement::centred);
+  g.drawImageWithin(skinImage,0,0,getWidth(),getHeight(),                    juce::RectanglePlacement::centred);
   g.restoreState();
   return;
  }
@@ -236,6 +247,27 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::
  valueEditor.setText(juce::String(getValue(),3),juce::dontSendNotification);
  valueEditor.setBounds(getLocalBounds().withSizeKeepingCentre(76,24));
  valueEditor.setVisible(true);valueEditor.toFront(true);valueEditor.showEditor();
+}
+void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDown(const juce::MouseEvent& e){
+ juce::Slider::mouseDown(e);
+ if(!scratchGesture)return;
+ scratchStartY=e.position.y;scratchLastDelta=0.0;
+ scratchLastTimeMs=juce::Time::getMillisecondCounterHiRes();
+ scratchGesture(0,0.0,0.0);
+}
+void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDrag(const juce::MouseEvent& e){
+ juce::Slider::mouseDrag(e);
+ if(!scratchGesture)return;
+ const double delta=-(static_cast<double>(e.position.y)-scratchStartY)*0.01;
+ const double now=juce::Time::getMillisecondCounterHiRes();
+ const double dt=juce::jmax(0.001,(now-scratchLastTimeMs)*0.001);
+ const double velocity=(delta-scratchLastDelta)/dt;
+ scratchGesture(1,delta,velocity);
+ scratchLastDelta=delta;scratchLastTimeMs=now;
+}
+void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseUp(const juce::MouseEvent& e){
+ juce::Slider::mouseUp(e);
+ if(scratchGesture)scratchGesture(2,scratchLastDelta,0.0);
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
@@ -371,8 +403,7 @@ void HuntericeRecordsM1AudioProcessorEditor::paint(juce::Graphics&g){
      juce::Colour(0xff171e25),body.getRight(),body.getBottom(),false));
  g.fillRoundedRectangle(body,9.0f);
 
- const auto artwork=body.reduced(2.5f);
- if(chassis.isValid()){
+ const auto artwork=body.reduced(2.5f); if(chassis.isValid()){
   g.saveState();
   juce::Path clip;
   clip.addRoundedRectangle(artwork,6.5f);
@@ -589,59 +620,46 @@ void HuntericeRecordsM1AudioProcessorEditor::chooseDUFolder(bool chooseModelFold
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
- if(!proc.getTrack(deck)){
-  statusText("DU: load a track into Deck "+juce::String(deck==0?"A":"B")+" first.");
-  return;
- }
- if(!duModelDirectory.isDirectory()
-    ||!duModelDirectory.getChildFile("955717e8-8726e21a.th").existsAsFile()){
-  statusText("DU: choose a folder containing the local htdemucs checkpoint first.");
-  return;
- }
- if(!duOutputDirectory.isDirectory()&&!duOutputDirectory.createDirectory()){
-  statusText("DU: could not create the stems output folder.");
-  return;
+ if(deck<0||deck>1)return;
+ if(deck==0&&(!proc.getTrack(0)||!proc.getTrack(1))){
+  statusText("DU: load both Deck A and Deck B. One click separates A first, then B.");return;
  }
  const auto sourceTrack=proc.getTrack(deck);
+ if(!sourceTrack){statusText("DU: Deck "+juce::String(deck==0?"A":"B")+" has no audio.");return;}
+ if(!duModelDirectory.isDirectory()||!duModelDirectory.getChildFile("955717e8-8726e21a.th").existsAsFile()){
+  statusText("DU runtime/model is not installed. Install it once in the default M-1 models folder; no folder selection is needed.");return;
+ }
+ if(!duOutputDirectory.isDirectory()&&!duOutputDirectory.createDirectory()){
+  statusText("DU: could not create its automatic output folder.");return;
+ }
  const auto sourcePath=sourceTrack->path;
  const auto outputDirectory=duOutputDirectory;
- statusText("DU: separating Deck "+juce::String(deck==0?"A":"B")+" offline. The editor will stay open.");
+ statusText(deck==0?"DU: separating Deck A...":"DU: separating Deck B...");
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
  proc.separateTrackAsync(deck,duModelDirectory,outputDirectory,[safe,deck,sourceTrack,sourcePath,outputDirectory](bool ok,juce::String message){
   if(!safe)return;
-  if(!ok){safe->statusText("DU FAILED — "+message);return;}
-  const auto currentTrack=safe->proc.getTrack(deck);
-  if(!currentTrack||currentTrack!=sourceTrack){
-   safe->statusText("DU COMPLETE — original stems saved, but the deck source changed; they were not loaded.");
-   return;
-  }
-  const auto folder=outputDirectory.getChildFile(juce::File(sourcePath).getFileNameWithoutExtension());
-  safe->statusText("DU COMPLETE — validating and loading four stems...");
-  safe->proc.loadStemSetAsync(deck,folder,[safe,deck,sourceTrack,sourcePath,message](bool loaded,juce::String error){
+  if(!ok){safe->statusText("DU FAILED ON DECK "+juce::String(deck==0?"A":"B")+" — "+message);return;}
+  if(safe->proc.getTrack(deck)!=sourceTrack){safe->statusText("DU cancelled: source deck changed during separation.");return;}
+  const auto folder=outputDirectory.getChildFile(juce::File(sourcePath).getFileNameWithoutExtension()+"_Deck_"+(deck==0?juce::String("A"):juce::String("B")));
+  safe->statusText("DU: loading Deck "+juce::String(deck==0?"A":"B")+" stems...");
+  safe->proc.loadStemSetAsync(deck,folder,[safe,deck,sourceTrack,outputDirectory,message](bool loaded,juce::String error){
    if(!safe)return;
-   const auto latestTrack=safe->proc.getTrack(deck);
-   if(!latestTrack||latestTrack!=sourceTrack){
-    safe->statusText("DU STEM LOAD CANCELLED — deck source changed.");
-    return;
+   if(safe->proc.getTrack(deck)!=sourceTrack){safe->statusText("DU cancelled: source deck changed while loading stems.");return;}
+   if(!loaded){safe->statusText("DU STEM LOAD FAILED — "+error);return;}
+   if(deck==0){safe->statusText("DU: Deck A ready. Now separating Deck B...");safe->runDU(1);return;}
+   juce::StringArray files;
+   for(int d=0;d<2;++d){
+    const auto track=safe->proc.getTrack(d);if(!track)continue;
+    const auto deckFolder=outputDirectory.getChildFile(juce::File(track->path).getFileNameWithoutExtension()+"_Deck_"+(d==0?juce::String("A"):juce::String("B")));
+    for(const auto* stem:{"drums","bass","other","vocals"}){
+     const auto file=deckFolder.getChildFile(juce::String(stem)+".wav");
+     if(file.existsAsFile())files.add(file.getFullPathName());
+    }
    }
-   if(loaded)safe->statusText("DU READY — "+message+" | Open the stem mixer when needed.");
-   else safe->statusText("DU STEM LOAD FAILED — "+error);
+   if(files.size()==8){
+    safe->statusText("DU READY — Deck A then Deck B. Drop the eight prepared WAVs into the FL Studio Playlist.");
+    juce::DragAndDropContainer::performExternalDragDropOfFiles(files,false,safe.getComponent());
+   }else safe->statusText("DU finished, but not all eight WAV files were found.");
   });
  });
-}
-
-void HuntericeRecordsM1AudioProcessorEditor::statusText(juce::String s){status.setText(s,juce::dontSendNotification);}
-void HuntericeRecordsM1AudioProcessorEditor::timerCallback(){
- proc.collectRetired();
- if(!bpmA.isBeingEdited())bpmA.setText(juce::String(proc.getBpm(0),1),juce::dontSendNotification);
- if(!bpmB.isBeingEdited())bpmB.setText(juce::String(proc.getBpm(1),1),juce::dontSendNotification);
- const bool dawSync=proc.isHostBpmAvailable();
- bpmA.setEditable(true,false,false);bpmB.setEditable(true,false,false);
- downA.setEnabled(true);upA.setEnabled(true);downB.setEnabled(true);upB.setEnabled(true);
- const auto syncLabel=dawSync?"DAW SYNC":"PLUGIN BPM — DAW INDEPENDENT";
- bpmA.setTooltip(juce::String(syncLabel)+" | Shared A/B duration | Detected: "+juce::String(proc.getDetectedBpm(0),1)+" BPM | Target: "+juce::String(proc.getBpm(0),1)+" BPM");
- bpmB.setTooltip(juce::String(syncLabel)+" | Shared A/B duration | Detected: "+juce::String(proc.getDetectedBpm(1),1)+" BPM | Target: "+juce::String(proc.getBpm(1),1)+" BPM");
- const auto* autoParam=proc.parameters.getRawParameterValue(selectedDeck==0?"dAutoA":"dAutoB");
- dSliders[0].setEnabled(autoParam==nullptr||autoParam->load()<0.5f);
- repaint();
 }

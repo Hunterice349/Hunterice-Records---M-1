@@ -70,7 +70,7 @@ private:
  juce::ThreadPool duJobs{1};
  std::atomic<double> bpmA{120.0},bpmB{120.0},bpmOffsetA{0.0},bpmOffsetB{0.0},detectedBpmA{120.0},detectedBpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0},hostBpm{120.0};
  std::atomic<bool> hostBpmAvailable{false};
- std::atomic<bool> loopA{true},loopB{true};
+ std::atomic<bool> loopA{false},loopB{false};
  std::atomic<double> scratchPositionA{0.0},scratchPositionB{0.0},scratchVelocityA{0.0},scratchVelocityB{0.0};
  std::atomic<bool> scratchActiveA{false},scratchActiveB{false};
  // UI-side source jumps are versioned so the audio thread can reset only the affected deck.

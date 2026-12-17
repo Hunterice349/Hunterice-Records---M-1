@@ -115,9 +115,15 @@ private:
   }
   void paint(juce::Graphics&)override;
   void mouseDoubleClick(const juce::MouseEvent&)override;
+  void mouseDown(const juce::MouseEvent&)override;
+  void mouseDrag(const juce::MouseEvent&)override;
+  void mouseUp(const juce::MouseEvent&)override;
+  void setScratchGestureCallback(std::function<void(int,double,double)> callback){scratchGesture=std::move(callback);}
  private:
   juce::Image skinImage,meshAtlas;
   juce::Label valueEditor;
+  std::function<void(int,double,double)> scratchGesture;
+  double scratchStartY=0.0,scratchLastDelta=0.0,scratchLastTimeMs=0.0;
  };
  class BpmDisplay:public juce::Label{
  public:
@@ -208,5 +214,6 @@ private:
  std::unique_ptr<juce::FileChooser> duChooser;
  juce::File duModelDirectory,duOutputDirectory;
  int selectedDeck=0;
+ double scratchOriginA=0.0,scratchOriginB=0.0;
  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HuntericeRecordsM1AudioProcessorEditor)
 };
