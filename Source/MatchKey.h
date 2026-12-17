@@ -29,8 +29,7 @@ private:
     std::array<int, 2> writePosition{{0,0}};
     std::array<float, 2> phase{{0.0f,0.0f}};
     float ratio = 1.0f;
-    float targetRatio = 1.0f;
-    float smoothingCoefficient = 0.0f;
+    float phaseStep = 0.0f;
     double sampleRate = 48000.0;
 };
 }
