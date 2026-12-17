@@ -313,6 +313,24 @@ void testMatchKey() {
         check(m1::findBestMatchShift(cKey, dKey) == 2, "Match Key chooses +2 semitones from C to D");
     }
 
+    // Every valid tonic pair must align exactly, regardless of chroma-profile
+    // similarity. The selected deck's detected tonic is the contract of MK.
+    bool allTonicsAlign = true;
+    for (int sourceTonic = 0; sourceTonic < 12; ++sourceTonic) {
+        for (int targetTonic = 0; targetTonic < 12; ++targetTonic) {
+            m1::KeyResult source, target;
+            source.tonic = sourceTonic;
+            target.tonic = targetTonic;
+            int expected = (targetTonic - sourceTonic + 12) % 12;
+            if (expected > 6) expected -= 12;
+            const int shift = m1::findBestMatchShift(source, target);
+            if ((sourceTonic + shift + 12) % 12 != targetTonic ||
+                shift != expected)
+                allTonicsAlign = false;
+        }
+    }
+    check(allTonicsAlign, "Match Key aligns every valid tonic pair by the shortest semitone shift");
+
     juce::AudioBuffer<float> silence(1, static_cast<int>(sr * 5.0));
     silence.clear();
     check(m1::detectKey(silence, sr).tonic == -1, "silence rejected by key detector");
