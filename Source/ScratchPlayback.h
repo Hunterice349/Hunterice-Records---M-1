@@ -77,6 +77,53 @@ inline double wrapSamplePosition(double position, int sampleCount) noexcept
     return wrapped;
 }
 
+// Cubic Catmull-Rom interpolation for scratch gestures. Unlike linear
+// interpolation this better preserves the waveform shape at fractional
+// playback positions; clamping to the four-point neighbourhood prevents
+// interpolation overshoot from creating new peaks around sharp transients.
+inline float readCubicSample(const juce::AudioBuffer<float>& audio,
+                             int channel,
+                             double position,
+                             bool loop) noexcept
+{
+    const int sampleCount = audio.getNumSamples();
+    const int channelCount = audio.getNumChannels();
+    if (sampleCount <= 0 || channelCount <= 0 || !std::isfinite(position))
+        return 0.0f;
+    if (!loop && (position < 0.0 || position >= static_cast<double>(sampleCount)))
+        return 0.0f;
+
+    const double safePosition = loop ? wrapSamplePosition(position, sampleCount) : position;
+    const auto base = static_cast<long long>(std::floor(safePosition));
+    const float fraction = static_cast<float>(safePosition - static_cast<double>(base));
+    const int safeChannel = juce::jlimit(0, channelCount - 1, channel);
+    const float* samples = audio.getReadPointer(safeChannel);
+
+    const auto at = [&](long long index) noexcept {
+        if (loop) {
+            const auto length = static_cast<long long>(sampleCount);
+            index %= length;
+            if (index < 0)
+                index += length;
+        } else {
+            index = juce::jlimit(0LL, static_cast<long long>(sampleCount - 1), index);
+        }
+        return samples[static_cast<int>(index)];
+    };
+
+    const float y0 = at(base - 1);
+    const float y1 = at(base);
+    const float y2 = at(base + 1);
+    const float y3 = at(base + 2);
+    const float c1 = 0.5f * (y2 - y0);
+    const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+    const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+    const float value = ((c3 * fraction + c2) * fraction + c1) * fraction + y1;
+    const float low = std::min(std::min(y0, y1), std::min(y2, y3));
+    const float high = std::max(std::max(y0, y1), std::max(y2, y3));
+    return std::isfinite(value) ? juce::jlimit(low, high, value) : 0.0f;
+}
+
 inline float readWrappedSample(const juce::AudioBuffer<float>& audio,
                                int channel,
                                double position) noexcept
