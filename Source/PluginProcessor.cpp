@@ -148,6 +148,7 @@ public:
   const auto script=temporaryRoot.getChildFile("m1_du.py");
   auto sourceName=juce::File(source->path).getFileNameWithoutExtension();
   if(sourceName.isEmpty())sourceName="source";
+  sourceName+="_Deck_"+(sourceDeck==0?juce::String("A"):juce::String("B"));
   const auto input=temporaryRoot.getChildFile(sourceName+".wav");
   if(!script.replaceWithData(M1Assets::m1_du_py,static_cast<size_t>(M1Assets::m1_du_pySize))){
    cleanup();finish(false,"Could not prepare the embedded DU helper.");return jobHasFinished;
@@ -258,16 +259,12 @@ public:
   }
 
   if(shouldExit()){
-   const auto cancelledFolder=outputDir.getChildFile(source->path.isNotEmpty()
-       ?juce::File(source->path).getFileNameWithoutExtension()
-       :juce::String("source"));
+   const auto cancelledFolder=outputDir.getChildFile(sourceName);
    if(cancelledFolder.isDirectory())cancelledFolder.deleteRecursively();
    finish(false,"DU separation cancelled.");
    return jobHasFinished;
   }
-  const auto resultFolder=outputDir.getChildFile(source->path.isNotEmpty()
-      ?juce::File(source->path).getFileNameWithoutExtension()
-      :juce::String("source"));
+  const auto resultFolder=outputDir.getChildFile(sourceName);
   if(owner.getTrack(sourceDeck)!=source){
    // This folder can only have been created by this job: the helper refuses
    // to overwrite an existing destination. Remove stale output rather than
