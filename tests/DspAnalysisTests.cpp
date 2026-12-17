@@ -473,6 +473,54 @@ void testPitchShifterFrequencyAccuracy() {
 }
 
 
+void testMatchKeyPitchIsIndependentOfBpmSpeed() {
+    constexpr double baseFrequency = 440.0;
+    constexpr float matchShift = 3.0f;
+    constexpr int sampleCount = static_cast<int>(sr * 3.0);
+    constexpr int blockSize = 512;
+    const std::array<double, 5> playbackSpeeds{{0.5, 0.8, 1.0, 1.25, 2.0}};
+    const double expectedFrequency = baseFrequency * std::pow(2.0, matchShift / 12.0);
+
+    for (const double speed : playbackSpeeds) {
+        m1::PitchShifter shifter;
+        shifter.prepare(sr, blockSize);
+        const float compensation = matchShift -
+            static_cast<float>(12.0 * std::log2(speed));
+        shifter.setSemitones(compensation);
+
+        juce::AudioBuffer<float> audio(2, sampleCount);
+        const double playbackFrequency = baseFrequency * speed;
+        for (int i = 0; i < sampleCount; ++i) {
+            const float sample = 0.35f * std::sin(
+                juce::MathConstants<float>::twoPi *
+                static_cast<float>(playbackFrequency) *
+                static_cast<float>(i) / static_cast<float>(sr));
+            audio.setSample(0, i, sample);
+            audio.setSample(1, i, -sample);
+        }
+
+        juce::AudioBuffer<float> block(2, blockSize);
+        for (int start = 0; start < sampleCount; start += blockSize) {
+            const int count = juce::jmin(blockSize, sampleCount - start);
+            block.copyFrom(0, 0, audio, 0, start, count);
+            block.copyFrom(1, 0, audio, 1, start, count);
+            shifter.process(block, count);
+            audio.copyFrom(0, start, block, 0, 0, count);
+            audio.copyFrom(1, start, block, 1, 0, count);
+        }
+
+        const double measured = estimatePositiveCrossingFrequency(
+            audio, 0, static_cast<int>(sr * 0.6), static_cast<int>(sr * 2.8));
+        const double tolerance = expectedFrequency * 0.04;
+        std::cout << "INFO: Match Key BPM independence speed=" << speed
+                  << ", expected=" << expectedFrequency
+                  << "Hz, measured=" << measured << "Hz\\n";
+        check(std::abs(measured - expectedFrequency) <= tolerance,
+              "Match Key pitch remains constant when BPM playback speed changes");
+    }
+}
+
+
 void testSignalsmithQualityPitchEngine() {
     constexpr int blockSize = 512;
     constexpr int totalSamples = static_cast<int>(sr * 4.0);
