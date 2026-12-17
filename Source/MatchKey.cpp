@@ -53,36 +53,46 @@ KeyResult detectKey(const juce::AudioBuffer<float>& audio, double sampleRate) {
     std::vector<float> frame(static_cast<size_t>(fftSize*2),0.0f);
     std::array<double,12> chroma{};
     const int channelCount=std::min(2,audio.getNumChannels());
-    const int frameCount=std::min(180,1+(audio.getNumSamples()-fftSize)/hop);
+    const int availableFrames=1+(audio.getNumSamples()-fftSize)/hop;
+    const int frameCount=std::min(180,availableFrames);
+    // Analyse the whole track, not only its opening seconds. When the input is
+    // longer than the frame budget, distribute FFT windows evenly over time.
+    // This avoids missing the key when an intro is silent, percussive, or atonal.
+    const int lastOffset=audio.getNumSamples()-fftSize;
+    const double frameStride=frameCount>1
+        ? static_cast<double>(lastOffset)/static_cast<double>(frameCount-1)
+        : 0.0;
     int usefulFrames=0;
 
     for(int f=0;f<frameCount;++f) {
         std::fill(frame.begin(),frame.end(),0.0f);
-        const int offset=f*hop;
-        for(int i=0;i<fftSize;++i) {
-            float sample=0.0f;
-            for(int c=0;c<channelCount;++c) sample+=audio.getSample(c,offset+i);
-            sample/=static_cast<float>(channelCount);
-            frame[static_cast<size_t>(i)]=sample;
+        const int offset=juce::jlimit(0,lastOffset,static_cast<int>(std::lround(frameStride*f)));
+        // Analyse channels independently before combining chroma. Averaging
+        // stereo waveforms first can cancel valid musical content when the
+        // channels have opposite polarity or a strong phase offset.
+        double frameEnergy=0.0;
+        for(int c=0;c<channelCount;++c) {
+            std::fill(frame.begin(),frame.end(),0.0f);
+            for(int i=0;i<fftSize;++i)
+                frame[static_cast<size_t>(i)]=audio.getSample(c,offset+i);
+            window.multiplyWithWindowingTable(frame.data(),fftSize);
+            fft.performFrequencyOnlyForwardTransform(frame.data());
+            for(int bin=2;bin<fftSize/2;++bin) {
+                const double frequency=static_cast<double>(bin)*sampleRate/fftSize;
+                if(frequency<55.0 || frequency>2100.0) continue;
+                const double magnitude=frame[static_cast<size_t>(bin)];
+                if(!std::isfinite(magnitude) || magnitude<=1.0e-8) continue;
+                const double midi=69.0+12.0*std::log2(frequency/440.0);
+                const int nearest=static_cast<int>(std::lround(midi));
+                const double cents=std::abs(midi-nearest);
+                if(cents>0.48) continue;
+                const int pitchClass=(nearest%12+12)%12;
+                const double weight=std::sqrt(magnitude);
+                chroma[static_cast<size_t>(pitchClass)]+=weight;
+                frameEnergy+=weight;
+            }
         }
-        window.multiplyWithWindowingTable(frame.data(),fftSize);
-        fft.performFrequencyOnlyForwardTransform(frame.data());
-        double energy=0.0;
-        for(int bin=2;bin<fftSize/2;++bin) {
-            const double frequency=static_cast<double>(bin)*sampleRate/fftSize;
-            if(frequency<55.0 || frequency>2100.0) continue;
-            const double magnitude=frame[static_cast<size_t>(bin)];
-            if(!std::isfinite(magnitude) || magnitude<=1.0e-8) continue;
-            const double midi=69.0+12.0*std::log2(frequency/440.0);
-            const int nearest=static_cast<int>(std::lround(midi));
-            const double cents=std::abs(midi-nearest);
-            if(cents>0.48) continue;
-            const int pitchClass=(nearest%12+12)%12;
-            const double weight=std::sqrt(magnitude);
-            chroma[static_cast<size_t>(pitchClass)]+=weight;
-            energy+=weight;
-        }
-        if(energy>1.0e-6) ++usefulFrames;
+        if(frameEnergy>1.0e-6) ++usefulFrames;
     }
 
     const double total=std::accumulate(chroma.begin(),chroma.end(),0.0);
@@ -143,61 +153,99 @@ int findBestMatchShift(const KeyResult& source,const KeyResult& target) noexcept
 }
 
 void PitchShifter::prepare(double sr, int) {
-    sampleRate=juce::jlimit(8000.0,192000.0,sr);
+    // Host sample rates should be valid, but keep the DSP state deterministic
+    // if a test harness or a misbehaving host supplies NaN/Inf.
+    sampleRate=std::isfinite(sr)
+        ? juce::jlimit(8000.0,192000.0,sr)
+        : 48000.0;
+    smoothingCoefficient=std::exp(-1.0f/static_cast<float>(0.020*sampleRate));
     reset();
-    setSemitones(0.0f);
 }
 
 void PitchShifter::reset() noexcept {
     for(auto& channel:delay) channel.fill(0.0f);
     writePosition={{0,0}};
     phase={{0.0f,0.5f}};
+    ratio=1.0f;
+    targetRatio=1.0f;
 }
 
 void PitchShifter::setSemitones(float semitones) noexcept {
+    // Reject non-finite automation/control values rather than allowing NaN
+    // to poison the ratio smoother and every subsequent audio block.
+    if(!std::isfinite(semitones)) {
+        targetRatio=1.0f;
+        return;
+    }
     const float safe=juce::jlimit(-24.0f,24.0f,semitones);
-    ratio=std::pow(2.0f,safe/12.0f);
-    const float safeDelay=juce::jmin(static_cast<float>(sampleRate*0.075),static_cast<float>(ringSize-4));
-    phaseStep=juce::jlimit(0.0f,0.02f,std::abs(1.0f-ratio)/juce::jmax(2.0f,safeDelay));
+    targetRatio=std::pow(2.0f,safe/12.0f);
 }
 
 void PitchShifter::process(juce::AudioBuffer<float>& buffer, int numSamples) noexcept {
     const int channels=std::min(2,buffer.getNumChannels());
     const int samplesToProcess=numSamples<0?buffer.getNumSamples():juce::jlimit(0,buffer.getNumSamples(),numSamples);
-    if(channels<1 || samplesToProcess<1 || std::abs(ratio-1.0f)<1.0e-5f) return;
-    const float delayLength=static_cast<float>(sampleRate*0.075);
-    const float maxReadable=static_cast<float>(ringSize-4);
-    const float safeDelay=juce::jmin(delayLength,maxReadable);
-    const float direction=ratio>1.0f ? -1.0f : 1.0f;
+    if(channels<1 || samplesToProcess<1) return;
 
-    for(int c=0;c<channels;++c) {
-        auto* samples=buffer.getWritePointer(c);
-        auto& ring=delay[static_cast<size_t>(c)];
-        int& write=writePosition[static_cast<size_t>(c)];
-        float& p=phase[static_cast<size_t>(c)];
-        for(int i=0;i<samplesToProcess;++i) {
+    const float delayLength=static_cast<float>(sampleRate*0.075);
+    const float safeDelay=juce::jmin(delayLength,static_cast<float>(ringSize-4));
+    const float smoothing=1.0f-smoothingCoefficient;
+
+    // Smooth the pitch ratio per sample. This keeps automation and Match Key
+    // updates from abruptly reversing the delay-head motion at block edges.
+    for(int i=0;i<samplesToProcess;++i) {
+        ratio+=(targetRatio-ratio)*smoothing;
+        const float phaseStep=juce::jlimit(
+            0.0f,0.02f,std::abs(1.0f-ratio)/juce::jmax(2.0f,safeDelay));
+
+        if(std::abs(ratio-1.0f)<1.0e-5f) {
+            for(int channel=0;channel<channels;++channel) {
+                const float input=buffer.getSample(channel,i);
+                const float safeInput=std::isfinite(input)?input:0.0f;
+                auto& ring=delay[static_cast<size_t>(channel)];
+                int& write=writePosition[static_cast<size_t>(channel)];
+                ring[static_cast<size_t>(write)]=safeInput;
+                if(!std::isfinite(input))
+                    buffer.setSample(channel,i,0.0f);
+                write=(write+1)&(ringSize-1);
+            }
+            continue;
+        }
+
+        const float direction=ratio>1.0f?-1.0f:1.0f;
+        for(int channel=0;channel<channels;++channel) {
+            auto* samples=buffer.getWritePointer(channel);
+            auto& ring=delay[static_cast<size_t>(channel)];
+            int& write=writePosition[static_cast<size_t>(channel)];
+            float& p=phase[static_cast<size_t>(channel)];
             const float input=samples[i];
             ring[static_cast<size_t>(write)]=std::isfinite(input)?input:0.0f;
+
             const float p1=p;
-            float p2=p+0.5f; if(p2>=1.0f)p2-=1.0f;
-            const float d1=juce::jlimit(2.0f,safeDelay, direction<0.0f ? (1.0f-p1)*safeDelay : p1*safeDelay);
-            const float d2=juce::jlimit(2.0f,safeDelay, direction<0.0f ? (1.0f-p2)*safeDelay : p2*safeDelay);
+            float p2=p+0.5f;
+            if(p2>=1.0f) p2-=1.0f;
+            const float d1=juce::jlimit(2.0f,safeDelay,
+                direction<0.0f?(1.0f-p1)*safeDelay:p1*safeDelay);
+            const float d2=juce::jlimit(2.0f,safeDelay,
+                direction<0.0f?(1.0f-p2)*safeDelay:p2*safeDelay);
             auto read=[&](float d) noexcept {
                 float pos=static_cast<float>(write)-d;
-                while(pos<0.0f)pos+=static_cast<float>(ringSize);
+                while(pos<0.0f) pos+=static_cast<float>(ringSize);
                 const int index=static_cast<int>(pos);
                 const int next=(index+1)&(ringSize-1);
-                const float frac=pos-static_cast<float>(index);
-                return ring[static_cast<size_t>(index)]*(1.0f-frac)+ring[static_cast<size_t>(next)]*frac;
+                const float fraction=pos-static_cast<float>(index);
+                return ring[static_cast<size_t>(index)]*(1.0f-fraction)+
+                       ring[static_cast<size_t>(next)]*fraction;
             };
             const float w1=0.5f-0.5f*std::cos(juce::MathConstants<float>::twoPi*p1);
             const float w2=0.5f-0.5f*std::cos(juce::MathConstants<float>::twoPi*p2);
-            const float sum=juce::jmax(1.0e-5f,w1+w2);
-            samples[i]=(read(d1)*w1+read(d2)*w2)/sum;
+            const float weightSum=juce::jmax(1.0e-5f,w1+w2);
+            samples[i]=(read(d1)*w1+read(d2)*w2)/weightSum;
+
             p+=phaseStep;
-            if(p>=1.0f)p-=1.0f;
+            if(p>=1.0f) p-=1.0f;
             write=(write+1)&(ringSize-1);
         }
     }
 }
+
 }

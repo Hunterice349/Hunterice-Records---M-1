@@ -18,6 +18,13 @@ FILES = {
     "KnobMixB.png": ("Mix Track B.png", "Блок B", 192),
     "KnobPanB.png": ("Pan Track B.png", "Блок B", 192),
     "ButtonDU.png": ("Download Up.png", "Блок A", 256),
+    "ButtonD.png": ("D.png", "Блоки/Блок A/Кнопки A/D", 192),
+    "ButtonMK.png": ("MK.png", "Блоки/Блок A/Кнопки A/MK", 192),
+    "ArrowLeft.png": ("Стрелка 1.png", "Блоки/Блок A/Кнопки A/Стрелка 1", 128),
+    "ArrowRight.png": ("Стрелка 2.png", "Блоки/Блок A/Кнопки A/Стрелка 2", 128),
+    "BpmScreen.png": ("Экран BPM.png", "Блоки/Блок A/Кнопки A", 256),
+    "WaveA.png": ("Track A.png", "Визуал/Экраны/Экран A", 1000),
+    "WaveB.png": ("Track B.png", "Визуал/Экраны/Экран B", 1000),
 }
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -152,8 +159,17 @@ def main():
         root = Path(temporary)
         extract(archive, root)
 
-        case = find_case(root)
-        save_rgb_case(case, output / "Case.jpg")
+        # The new M-1 chassis is a distinct, required asset. Never silently
+        # substitute the legacy chassis from the artwork archive: that would
+        # mix old and new enclosure designs. Keep legacy artwork in the archive
+        # only for explicit future reuse, not as a build fallback.
+        supplied_case = output / "Chassis" / "M1_chassis_front.webp"
+        if not supplied_case.is_file():
+            raise FileNotFoundError(
+                "Required new M-1 chassis is missing: "
+                f"{supplied_case}. Legacy archive chassis will not be substituted."
+            )
+        save_rgb_case(supplied_case, output / "Case.jpg")
 
         for target, (filename, folder, width) in FILES.items():
             source = find_asset(root, filename, folder)

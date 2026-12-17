@@ -1,0 +1,620 @@
+#include "BpmEngine.h"
+#include "MatchKey.h"
+#include "ScratchPlayback.h"
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace {
+constexpr double sr = 48000.0;
+int failures = 0;
+
+void check(bool condition, const std::string& message) {
+    if (!condition) {
+        ++failures;
+        std::cerr << "FAIL: " << message << "\n";
+    } else {
+        std::cout << "PASS: " << message << "\n";
+    }
+}
+
+juce::AudioBuffer<float> makeRhythm(double bpm, double seconds) {
+    const int count = static_cast<int>(sr * seconds);
+    juce::AudioBuffer<float> audio(1, count);
+    audio.clear();
+    auto* out = audio.getWritePointer(0);
+    const double beat = 60.0 / bpm;
+
+    for (int beatIndex = 0; beatIndex < static_cast<int>(seconds / beat); ++beatIndex) {
+        const int start = static_cast<int>(std::lround(beatIndex * beat * sr));
+        const double kickGain = beatIndex % 4 == 0 ? 1.0 : 0.65;
+        const int length = std::min(static_cast<int>(0.12 * sr), count - start);
+        for (int i = 0; i < length; ++i) {
+            const double t = static_cast<double>(i) / sr;
+            const double kick = kickGain * std::sin(juce::MathConstants<double>::twoPi * 55.0 * t)
+                                * std::exp(-28.0 * t);
+            const double snare = (beatIndex % 4 == 1 || beatIndex % 4 == 3)
+                ? 0.35 * std::sin(juce::MathConstants<double>::twoPi * 180.0 * t) * std::exp(-35.0 * t)
+                : 0.0;
+            out[start + i] += static_cast<float>(kick + snare);
+        }
+    }
+
+    for (double t = 0.0; t < seconds; t += beat * 0.5) {
+        const int start = static_cast<int>(std::lround(t * sr));
+        const int length = std::min(static_cast<int>(0.015 * sr), count - start);
+        for (int i = 0; i < length; ++i) {
+            const double local = static_cast<double>(i) / sr;
+            out[start + i] += static_cast<float>(0.12 * std::sin(
+                juce::MathConstants<double>::twoPi * 7000.0 * local) * std::exp(-180.0 * local));
+        }
+    }
+    return audio;
+}
+
+juce::AudioBuffer<float> makeScale(const std::vector<std::pair<double, double>>& notes,
+                                   double seconds) {
+    const int count = static_cast<int>(sr * seconds);
+    juce::AudioBuffer<float> audio(1, count);
+    auto* out = audio.getWritePointer(0);
+    for (int i = 0; i < count; ++i) {
+        const double t = static_cast<double>(i) / sr;
+        double sample = 0.0;
+        for (const auto& note : notes) {
+            sample += note.second * std::sin(juce::MathConstants<double>::twoPi * note.first * t);
+            // Add a second harmonic to make the synthetic test tone less idealized.
+            sample += (note.second * 0.5) * std::sin(
+                juce::MathConstants<double>::twoPi * (note.first * 2.0) * t);
+        }
+        out[i] = static_cast<float>(sample / 8.0);
+    }
+    return audio;
+}
+
+void testSharedDurationAlignment() {
+    const double ratioA = m1::alignedPlaybackRatio(0, 60.0, 120.0, 120.0,
+                                                    90.0, 120.0, 120.0);
+    const double ratioB = m1::alignedPlaybackRatio(1, 60.0, 120.0, 120.0,
+                                                    90.0, 120.0, 120.0);
+    const double renderedA = 60.0 / ratioA;
+    const double renderedB = 90.0 / ratioB;
+    check(std::abs(renderedA - renderedB) < 1.0e-9,
+          "Two loaded decks are stretched to exactly the same common duration");
+    check(std::abs(renderedA - 75.0) < 1.0e-9,
+          "Common duration follows the average of both BPM target durations");
+
+    const double changedA = m1::alignedPlaybackRatio(0, 60.0, 150.0, 120.0,
+                                                      90.0, 120.0, 120.0);
+    const double changedB = m1::alignedPlaybackRatio(1, 60.0, 150.0, 120.0,
+                                                      90.0, 120.0, 120.0);
+    check(std::abs(60.0 / changedA - 90.0 / changedB) < 1.0e-9,
+          "Changing either deck BPM keeps both output durations aligned");
+    check(std::abs(60.0 / changedA - 69.0) < 1.0e-9,
+          "Changing a BPM target updates the shared playback duration");
+
+    const double singleDeck = m1::alignedPlaybackRatio(0, 60.0, 180.0, 120.0,
+                                                        0.0, 120.0, 120.0);
+    check(std::abs(singleDeck - 1.5) < 1.0e-9,
+          "Single-deck playback retains ordinary target-BPM behavior");
+
+    const double extremeA = m1::alignedPlaybackRatio(0, 1.0, 120.0, 120.0,
+                                                      1000.0, 120.0, 120.0);
+    const double extremeB = m1::alignedPlaybackRatio(1, 1.0, 120.0, 120.0,
+                                                      1000.0, 120.0, 120.0);
+    check(extremeA >= 0.25 && extremeA <= 4.0 &&
+          extremeB >= 0.25 && extremeB <= 4.0,
+          "Extreme source-length differences stay within safe playback-rate limits");
+}
+
+void testBpm() {
+    const std::vector<double> tempos{60.0, 75.0, 90.0, 100.0, 120.0, 128.0, 140.0, 160.0, 200.0};
+    for (double expected : tempos) {
+        auto audio = makeRhythm(expected, 30.0);
+        const auto result = m1::detectBpm(audio, sr);
+        std::cout << "INFO: BPM expected=" << expected << " detected=" << result.bpm << " confidence=" << result.confidence << "\\n";
+        check(result.valid() && std::abs(result.bpm - expected) <= expected * 0.02,
+              "BPM " + std::to_string(static_cast<int>(expected)) + " within 2% (30s)");
+    }
+
+    // BPM analysis must remain stable for stereo files with opposite polarity.
+    auto stereoSource = makeRhythm(128.0, 30.0);
+    juce::AudioBuffer<float> antiPhaseStereo(2, stereoSource.getNumSamples());
+    antiPhaseStereo.copyFrom(0, 0, stereoSource, 0, 0, stereoSource.getNumSamples());
+    antiPhaseStereo.copyFrom(1, 0, stereoSource, 0, 0, stereoSource.getNumSamples());
+    antiPhaseStereo.applyGain(1, 0, antiPhaseStereo.getNumSamples(), -1.0f);
+    const auto stereoResult = m1::detectBpm(antiPhaseStereo, sr);
+    check(stereoResult.valid() && std::abs(stereoResult.bpm - 128.0) <= 128.0 * 0.02,
+          "BPM remains correct for opposite-polarity stereo audio");
+
+    auto fastAudio = makeRhythm(180.0, 120.0);
+    const auto fastResult = m1::detectBpm(fastAudio, sr);
+    std::cout << "INFO: BPM expected=180 detected=" << fastResult.bpm << " confidence=" << fastResult.confidence << "\\n";
+    check(fastResult.valid() && std::abs(fastResult.bpm - 180.0) <= 180.0 * 0.02,
+          "BPM 180 within 2% (120s; resolves short-clip subharmonic ambiguity)");
+
+    juce::AudioBuffer<float> silence(1, static_cast<int>(sr * 5.0));
+    silence.clear();
+    check(!m1::detectBpm(silence, sr).valid(), "silence rejected by BPM detector");
+
+    juce::AudioBuffer<float> tooShort(1, 128);
+    tooShort.clear();
+    check(!m1::detectBpm(tooShort, sr).valid(), "very short audio rejected by BPM detector");
+}
+
+
+void testBpmRejectsNonFiniteSamples() {
+    auto damaged = makeRhythm(128.0, 30.0);
+    const int count = damaged.getNumSamples();
+    const float invalidValues[] = {
+        std::numeric_limits<float>::quiet_NaN(),
+        std::numeric_limits<float>::infinity(),
+        -std::numeric_limits<float>::infinity()
+    };
+    for (int i = 0; i < 3; ++i) {
+        const int position = (i + 1) * count / 4;
+        damaged.setSample(0, position, invalidValues[i]);
+    }
+    const auto result = m1::detectBpm(damaged, sr);
+    check(result.valid() && std::abs(result.bpm - 128.0) <= 128.0 * 0.02,
+          "BPM detector remains stable when imported audio contains NaN and infinity samples");
+
+    juce::AudioBuffer<float> invalidOnly(1, static_cast<int>(sr * 5.0));
+    for (int i = 0; i < invalidOnly.getNumSamples(); ++i)
+        invalidOnly.setSample(0, i, std::numeric_limits<float>::quiet_NaN());
+    check(!m1::detectBpm(invalidOnly, sr).valid(),
+          "BPM detector rejects audio containing only non-finite samples");
+}
+
+void testMatchKey() {
+    const double c4 = 261.625565;
+    const double d4 = 293.664768;
+    const double e4 = 329.627557;
+    const double f4 = 349.228231;
+    const double g4 = 391.995436;
+    const double a4 = 440.0;
+    const double b4 = 493.883301;
+    const std::vector<std::pair<double, double>> cMajor{
+        {c4, 1.0}, {d4, 0.45}, {e4, 0.8}, {f4, 0.55},
+        {g4, 0.9}, {a4, 0.5}, {b4, 0.4}
+    };
+    const std::vector<std::pair<double, double>> dMajor{
+        {d4, 1.0}, {e4, 0.45}, {d4 * std::pow(2.0, 4.0 / 12.0), 0.8}, // F#4: four semitones above D4,
+        {391.995436, 0.55}, {440.0, 0.9}, {493.883301, 0.5}, {554.365262, 0.4}
+    };
+    auto cAudio = makeScale(cMajor, 8.0);
+    auto dAudio = makeScale(dMajor, 8.0);
+    const auto cKey = m1::detectKey(cAudio, sr);
+    const auto dKey = m1::detectKey(dAudio, sr);
+
+    // Opposite-polarity stereo channels must not cancel during key analysis.
+    juce::AudioBuffer<float> antiPhaseStereo(2, cAudio.getNumSamples());
+    antiPhaseStereo.copyFrom(0, 0, cAudio, 0, 0, cAudio.getNumSamples());
+    antiPhaseStereo.copyFrom(1, 0, cAudio, 0, 0, cAudio.getNumSamples());
+    antiPhaseStereo.applyGain(1, 0, antiPhaseStereo.getNumSamples(), -1.0f);
+    const auto antiPhaseKey = m1::detectKey(antiPhaseStereo, sr);
+    check(antiPhaseKey.tonic == cKey.tonic && antiPhaseKey.minor == cKey.minor,
+          "Match Key remains correct for opposite-polarity stereo channels");
+    std::cout << "INFO: key C signal=" << cKey.name() << " confidence=" << cKey.confidence << " chroma="; for (float v : cKey.chroma) std::cout << v << ","; std::cout << "\\n";
+    std::cout << "INFO: key D signal=" << dKey.name() << " confidence=" << dKey.confidence << " chroma="; for (float v : dKey.chroma) std::cout << v << ","; std::cout << "\\n";
+    check(cKey.tonic >= 0, "C-major scale produces a key estimate");
+    check(dKey.tonic >= 0, "D-major scale produces a key estimate");
+    if (cKey.tonic >= 0 && dKey.tonic >= 0) {
+        check(cKey.tonic == 0 && !cKey.minor, "C-major scale classified as C major");
+        check(dKey.tonic == 2 && !dKey.minor, "D-major scale classified as D major");
+        check(m1::findBestMatchShift(cKey, dKey) == 2, "Match Key chooses +2 semitones from C to D");
+    }
+
+    juce::AudioBuffer<float> silence(1, static_cast<int>(sr * 5.0));
+    silence.clear();
+    check(m1::detectKey(silence, sr).tonic == -1, "silence rejected by key detector");
+}
+}
+
+
+
+void testPitchShifterRejectsNonFiniteControls() {
+    m1::PitchShifter shifter;
+    shifter.prepare(std::numeric_limits<double>::quiet_NaN(), 256);
+    juce::AudioBuffer<float> audio(1, 256);
+    for (int i = 0; i < audio.getNumSamples(); ++i)
+        audio.setSample(0, i, 0.25f * std::sin(
+            juce::MathConstants<float>::twoPi * 440.0f *
+            static_cast<float>(i) / static_cast<float>(sr)));
+    const auto original = audio;
+
+    shifter.setSemitones(std::numeric_limits<float>::quiet_NaN());
+    shifter.process(audio, audio.getNumSamples());
+    bool finite = true;
+    float maximumError = 0.0f;
+    for (int i = 0; i < audio.getNumSamples(); ++i) {
+        const float value = audio.getSample(0, i);
+        finite = finite && std::isfinite(value);
+        maximumError = juce::jmax(maximumError, std::abs(value - original.getSample(0, i)));
+    }
+    check(finite, "Pitch shifter rejects NaN sample-rate/control values");
+    check(maximumError < 1.0e-7f, "Invalid pitch control safely falls back to transparent unity");
+
+    shifter.setSemitones(std::numeric_limits<float>::infinity());
+    shifter.process(audio, audio.getNumSamples());
+    finite = true;
+    for (int i = 0; i < audio.getNumSamples(); ++i)
+        finite = finite && std::isfinite(audio.getSample(0, i));
+    check(finite, "Pitch shifter rejects infinite automation values");
+}
+
+void testPitchShifterScratchTransition() {
+    m1::PitchShifter shifter;
+    shifter.prepare(sr, 8192);
+    juce::AudioBuffer<float> history(2, 8192);
+    for (int i = 0; i < history.getNumSamples(); ++i) {
+        const float sample = 0.4f * std::sin(
+            juce::MathConstants<float>::twoPi * 440.0f * static_cast<float>(i) / static_cast<float>(sr));
+        history.setSample(0, i, sample);
+        history.setSample(1, i, sample);
+    }
+    const auto original = history;
+    shifter.setSemitones(0.0f);
+    shifter.process(history, history.getNumSamples());
+
+    float bypassError = 0.0f;
+    for (int i = 0; i < history.getNumSamples(); ++i)
+        bypassError = juce::jmax(bypassError, std::abs(history.getSample(0, i) - original.getSample(0, i)));
+    check(bypassError < 1.0e-7f, "Pitch shifter unity bypass remains transparent");
+
+    juce::AudioBuffer<float> shifted(2, 1024);
+    shifted.clear();
+    shifter.setSemitones(7.0f);
+    shifter.process(shifted, shifted.getNumSamples());
+    double energy = 0.0;
+    bool finiteOutput = true;
+    for (int i = 0; i < shifted.getNumSamples(); ++i) {
+        const float sample = shifted.getSample(0, i);
+        energy += static_cast<double>(sample) * sample;
+        finiteOutput = finiteOutput && std::isfinite(sample);
+    }
+    check(finiteOutput, "Pitch shifter transition output remains finite");
+    check(energy > 0.01, "Pitch shifter resumes from recent unity-bypass audio instead of stale silence");
+}
+
+double estimatePositiveCrossingFrequency(const juce::AudioBuffer<float>& audio,
+                                          int channel, int startSample, int endSample) {
+    if (channel < 0 || channel >= audio.getNumChannels() ||
+        startSample < 1 || endSample > audio.getNumSamples() || endSample <= startSample)
+        return 0.0;
+    int crossings = 0;
+    double firstCrossing = 0.0;
+    double lastCrossing = 0.0;
+    for (int i = startSample; i < endSample; ++i) {
+        const float previous = audio.getSample(channel, i - 1);
+        const float current = audio.getSample(channel, i);
+        if (previous <= 0.0f && current > 0.0f) {
+            const double fraction = static_cast<double>(-previous) /
+                static_cast<double>(current - previous);
+            const double position = static_cast<double>(i - 1) + fraction;
+            if (crossings == 0) firstCrossing = position;
+            lastCrossing = position;
+            ++crossings;
+        }
+    }
+    if (crossings < 2) return 0.0;
+    return static_cast<double>(crossings - 1) * sr / (lastCrossing - firstCrossing);
+}
+
+void testPitchShifterFrequencyAccuracy() {
+    constexpr double inputFrequency = 440.0;
+    constexpr int sampleCount = static_cast<int>(sr * 3.0);
+    constexpr int blockSize = 512;
+    // Cover octave extremes and musical intervals between them. The
+    // shifter must track the requested ratio rather than only passing at
+    // octave settings where a faulty modulation rate can be less apparent.
+    const std::array<std::pair<float, double>, 8> shifts{{
+        {1.0f,  inputFrequency * std::pow(2.0,  1.0 / 12.0)},
+        {-1.0f, inputFrequency * std::pow(2.0, -1.0 / 12.0)},
+        {3.0f,  inputFrequency * std::pow(2.0,  3.0 / 12.0)},
+        {-3.0f, inputFrequency * std::pow(2.0, -3.0 / 12.0)},
+        {7.0f,  inputFrequency * std::pow(2.0,  7.0 / 12.0)},
+        {-7.0f, inputFrequency * std::pow(2.0, -7.0 / 12.0)},
+        {12.0f, 880.0},
+        {-12.0f, 220.0}
+    }};
+
+    for (const auto& test : shifts) {
+        m1::PitchShifter shifter;
+        shifter.prepare(sr, blockSize);
+        shifter.setSemitones(test.first);
+
+        juce::AudioBuffer<float> audio(2, sampleCount);
+        for (int i = 0; i < sampleCount; ++i) {
+            const float sample = 0.35f * std::sin(
+                juce::MathConstants<float>::twoPi * static_cast<float>(inputFrequency) *
+                static_cast<float>(i) / static_cast<float>(sr));
+            audio.setSample(0, i, sample);
+            audio.setSample(1, i, -sample);
+        }
+
+        // process() receives one JUCE audio block at a time; it always starts
+        // at sample zero of the supplied buffer. Use a real block buffer here
+        // rather than repeatedly processing the first 512 samples of the
+        // full-track buffer (which would leave the analysed tail unshifted).
+        juce::AudioBuffer<float> block(2, blockSize);
+        for (int start = 0; start < sampleCount; start += blockSize) {
+            const int count = juce::jmin(blockSize, sampleCount - start);
+            block.copyFrom(0, 0, audio, 0, start, count);
+            block.copyFrom(1, 0, audio, 1, start, count);
+            shifter.process(block, count);
+            audio.copyFrom(0, start, block, 0, 0, count);
+            audio.copyFrom(1, start, block, 1, 0, count);
+        }
+
+        const int analysisStart = static_cast<int>(sr * 0.6);
+        const int analysisEnd = static_cast<int>(sr * 2.8);
+        const double leftFrequency = estimatePositiveCrossingFrequency(audio, 0, analysisStart, analysisEnd);
+        const double rightFrequency = estimatePositiveCrossingFrequency(audio, 1, analysisStart, analysisEnd);
+        const double tolerance = test.second * 0.04;
+        std::cout << "INFO: Pitch shift " << test.first << " semitones, expected="
+                  << test.second << "Hz, left=" << leftFrequency
+                  << "Hz, right=" << rightFrequency << "Hz\\n";
+        check(std::abs(leftFrequency - test.second) <= tolerance,
+              "Pitch shifter frequency accuracy for " + std::to_string(static_cast<int>(test.first)) +
+              " semitones (left channel)");
+        check(std::abs(rightFrequency - test.second) <= tolerance,
+              "Pitch shifter frequency accuracy for " + std::to_string(static_cast<int>(test.first)) +
+              " semitones (right channel)");
+    }
+}
+
+void testPitchShifterTransitionClickSafety() {
+    constexpr int blockSize = 256;
+    constexpr int totalBlocks = 240;
+    constexpr int transitionBlock = 120;
+    m1::PitchShifter shifter;
+    shifter.prepare(sr, blockSize);
+    juce::AudioBuffer<float> block(2, blockSize);
+    float previousLeft = 0.0f;
+    float previousRight = 0.0f;
+    float largestTransitionStep = 0.0f;
+    float largestSteadyStep = 0.0f;
+    int sampleIndex = 0;
+
+    for (int b = 0; b < totalBlocks; ++b) {
+        if (b == 0) shifter.setSemitones(7.0f);
+        if (b == transitionBlock) shifter.setSemitones(-7.0f);
+        if (b == transitionBlock + 60) shifter.setSemitones(0.0f);
+
+        for (int i = 0; i < blockSize; ++i, ++sampleIndex) {
+            const float sample = 0.3f * std::sin(
+                juce::MathConstants<float>::twoPi * 440.0f *
+                static_cast<float>(sampleIndex) / static_cast<float>(sr));
+            block.setSample(0, i, sample);
+            block.setSample(1, i, -sample);
+        }
+        shifter.process(block, blockSize);
+        for (int i = 0; i < blockSize; ++i) {
+            const float left = block.getSample(0, i);
+            const float right = block.getSample(1, i);
+            const float leftStep = std::abs(left - previousLeft);
+            const float rightStep = std::abs(right - previousRight);
+            const bool nearTransition =
+                b <= 2 ||
+                (b >= transitionBlock - 2 && b <= transitionBlock + 2) ||
+                (b >= transitionBlock + 58 && b <= transitionBlock + 62);
+            if (nearTransition)
+                largestTransitionStep = juce::jmax(largestTransitionStep, leftStep, rightStep);
+            else
+                largestSteadyStep = juce::jmax(largestSteadyStep, leftStep, rightStep);
+            previousLeft = left;
+            previousRight = right;
+        }
+    }
+
+    std::cout << "INFO: Pitch transition max step=" << largestTransitionStep
+              << " steady max step=" << largestSteadyStep << "\\n";
+    check(std::isfinite(largestTransitionStep),
+          "Pitch shifter parameter transitions remain finite");
+    check(largestTransitionStep < 0.25f,
+          "Pitch shifter parameter transitions avoid large discontinuities");
+    check(largestTransitionStep <= largestSteadyStep * 4.0f + 0.08f,
+          "Pitch shifter transition steps remain close to steady-state steps");
+}
+
+void testDeckTransitionFadeIn() {
+    juce::SmoothedValue<float> fade;
+    fade.reset(sr, 0.008);
+    fade.setCurrentAndTargetValue(1.0f);
+    m1::scratch::beginFadeIn(fade);
+    float previous = 0.0f;
+    bool monotonic = true;
+    bool finite = true;
+    for (int i = 0; i < static_cast<int>(sr * 0.008); ++i) {
+        const float value = fade.getNextValue();
+        finite = finite && std::isfinite(value) && value >= 0.0f && value <= 1.0f;
+        monotonic = monotonic && value >= previous;
+        previous = value;
+    }
+    check(finite, "Deck transition fade remains finite and bounded");
+    check(monotonic, "Deck transition fade rises monotonically without a step");
+    check(std::abs(fade.getCurrentValue() - 1.0f) < 1.0e-6f,
+          "Deck transition fade reaches unity after its configured duration");
+    m1::scratch::beginFadeIn(fade);
+    check(fade.getCurrentValue() == 0.0f,
+          "A new deck transition restarts its fade from silence");
+}
+
+void testSeekOffsetReanchoring() {
+    constexpr double sourcePosition = 37.25;
+    constexpr double anchorTime = 12.5;
+    constexpr double oldRatio = 1.25;
+    constexpr double newRatio = 0.8;
+    const double oldOffset = m1::scratch::seekOffsetForPosition(
+        sourcePosition, anchorTime, oldRatio);
+    const double recoveredBefore = anchorTime * oldRatio + oldOffset;
+    const double newOffset = m1::scratch::seekOffsetForPosition(
+        recoveredBefore, anchorTime, newRatio);
+    const double recoveredAfter = anchorTime * newRatio + newOffset;
+    check(std::abs(recoveredBefore - sourcePosition) < 1.0e-12,
+          "Seek offset reconstructs the original source position");
+    check(std::abs(recoveredAfter - sourcePosition) < 1.0e-12,
+          "Changing BPM ratio preserves the deck source position");
+    check(m1::scratch::seekOffsetForPosition(
+              std::numeric_limits<double>::quiet_NaN(), anchorTime, newRatio) == 0.0,
+          "Seek offset rejects a non-finite source position");
+    check(m1::scratch::seekOffsetForPosition(
+              sourcePosition, anchorTime, 0.0) == 0.0,
+          "Seek offset rejects a non-positive playback ratio");
+}
+
+void testTransportDiscontinuityDetection() {
+    constexpr double tolerance = 0.05;
+    check(!m1::scratch::isTransportDiscontinuity(1.0, 1.0, tolerance),
+          "Transport clock remains continuous at an exact block boundary");
+    check(!m1::scratch::isTransportDiscontinuity(1.02, 1.0, tolerance),
+          "Small host transport jitter stays within tolerance");
+    check(m1::scratch::isTransportDiscontinuity(4.0, 1.0, tolerance),
+          "Forward host seek is detected as a transport discontinuity");
+    check(m1::scratch::isTransportDiscontinuity(0.25, 1.0, tolerance),
+          "Backward host seek or loop wrap is detected as a transport discontinuity");
+    check(m1::scratch::isTransportDiscontinuity(
+              std::numeric_limits<double>::quiet_NaN(), 1.0, tolerance),
+          "Invalid current transport time forces safe discontinuity handling");
+    check(m1::scratch::isTransportDiscontinuity(
+              1.0, std::numeric_limits<double>::infinity(), tolerance),
+          "Invalid expected transport time forces safe discontinuity handling");
+    check(m1::scratch::isTransportDiscontinuity(1.0, 1.0, -1.0),
+          "Invalid negative transport tolerance forces safe discontinuity handling");
+}
+
+void testTransportTimestampSanitization() {
+    check(m1::scratch::sanitizeTransportTime(12.5, 4.0) == 12.5,
+          "Finite host transport timestamp is preserved");
+    check(m1::scratch::sanitizeTransportTime(std::numeric_limits<double>::quiet_NaN(), 4.0) == 4.0,
+          "NaN host timestamp falls back to the last valid transport time");
+    check(m1::scratch::sanitizeTransportTime(std::numeric_limits<double>::infinity(), 4.0) == 4.0,
+          "Infinite host timestamp falls back to the last valid transport time");
+    check(m1::scratch::sanitizeTransportTime(std::numeric_limits<double>::quiet_NaN(),
+                                             std::numeric_limits<double>::infinity()) == 0.0,
+          "Invalid host timestamp and fallback reset safely to zero");
+}
+
+
+void testScratchInputSanitization() {
+    check(m1::scratch::clampScratchPosition(2.0, 10.0, sr) == 2.0,
+          "Scratch keeps valid gesture positions");
+    check(m1::scratch::clampScratchPosition(-2.0, 10.0, sr) == 0.0,
+          "Scratch clamps positions below the track start");
+    check(m1::scratch::clampScratchPosition(std::numeric_limits<double>::quiet_NaN(), 10.0, sr) == 0.0,
+          "Scratch rejects NaN gesture positions");
+    check(m1::scratch::clampScratchPosition(2.0, std::numeric_limits<double>::infinity(), sr) == 0.0,
+          "Scratch rejects invalid track durations");
+    check(m1::scratch::sanitizeScratchVelocity(2.0, 2.0) == 4.0,
+          "Scratch preserves valid gesture velocity and sensitivity");
+    check(m1::scratch::sanitizeScratchVelocity(std::numeric_limits<double>::infinity(), 1.0) == 0.0,
+          "Scratch rejects infinite gesture velocity");
+    check(m1::scratch::sanitizeScratchVelocity(2.0, std::numeric_limits<double>::quiet_NaN()) == 0.0,
+          "Scratch rejects invalid sensitivity");
+    check(m1::scratch::sanitizeScratchVelocity(10.0, 2.0) == 6.0,
+          "Scratch velocity remains within its supported range");
+}
+
+void testScratchReversePlayback() {
+    juce::AudioBuffer<float> ramp(1, 4);
+    for (int i = 0; i < 4; ++i)
+        ramp.setSample(0, i, static_cast<float>(i));
+
+    check(std::abs(m1::scratch::readWrappedSample(ramp, 0, 2.0) - 2.0f) < 1.0e-6f,
+          "Scratch forward sample read");
+    check(std::abs(m1::scratch::readWrappedSample(ramp, 0, -1.0) - 3.0f) < 1.0e-6f,
+          "Scratch reverse playback reads the preceding sample");
+    check(std::abs(m1::scratch::readWrappedSample(ramp, 0, -0.5) - 1.5f) < 1.0e-6f,
+          "Scratch reverse interpolation crosses the start boundary smoothly");
+    check(std::abs(m1::scratch::readWrappedSample(ramp, 0, 3.5) - 1.5f) < 1.0e-6f,
+          "Scratch forward interpolation crosses the end boundary smoothly");
+    check(std::abs(m1::scratch::readWrappedSample(ramp, 0, -5.0) - 3.0f) < 1.0e-6f,
+          "Scratch reverse position wraps over multiple samples");
+    check(std::abs(m1::scratch::readWrappedSample(ramp, 0, std::numeric_limits<double>::quiet_NaN())) < 1.0e-7f,
+          "Scratch rejects non-finite sample positions");
+}
+
+void testBpmBoundaries() {
+    const std::vector<double> boundaryTempos{62.0, 65.0, 100.0, 175.0};
+    for (double expected : boundaryTempos) {
+        auto audio = makeRhythm(expected, 30.0);
+        const auto result = m1::detectBpm(audio, sr);
+        std::cout << "INFO: Boundary BPM expected=" << expected
+                  << " detected=" << result.bpm << "\\n";
+        check(result.valid() && std::abs(result.bpm - expected) <= expected * 0.02,
+              "Boundary BPM " + std::to_string(static_cast<int>(expected)) + " within 2%");
+    }
+}
+
+
+void testPitchShifterNonFiniteInputAndBlockStress() {
+    const std::array<int, 7> blockSizes{{1, 17, 64, 127, 256, 512, 1024}};
+    const std::array<float, 5> shifts{{0.0f, 7.0f, -7.0f, 12.0f, -24.0f}};
+    int scenario = 0;
+    for (const int blockSize : blockSizes) {
+        for (const float semitones : shifts) {
+            m1::PitchShifter shifter;
+            shifter.prepare(sr, blockSize);
+            shifter.setSemitones(semitones);
+            juce::AudioBuffer<float> block(2, blockSize);
+            int sampleIndex = 0;
+            bool finite = true;
+            float peak = 0.0f;
+            for (int pass = 0; pass < 24; ++pass) {
+                for (int i = 0; i < blockSize; ++i, ++sampleIndex) {
+                    const float sample = 0.25f * std::sin(
+                        juce::MathConstants<float>::twoPi * 330.0f *
+                        static_cast<float>(sampleIndex) / static_cast<float>(sr));
+                    block.setSample(0, i, sample);
+                    block.setSample(1, i, -sample);
+                }
+                if (pass == 5 && blockSize > 1)
+                    block.setSample(0, blockSize / 2, std::numeric_limits<float>::quiet_NaN());
+                if (pass == 11 && blockSize > 2)
+                    block.setSample(1, blockSize / 3, std::numeric_limits<float>::infinity());
+                shifter.process(block, blockSize);
+                for (int i = 0; i < blockSize; ++i) {
+                    const float left = block.getSample(0, i);
+                    const float right = block.getSample(1, i);
+                    finite = finite && std::isfinite(left) && std::isfinite(right);
+                    if (std::isfinite(left)) peak = juce::jmax(peak, std::abs(left));
+                    if (std::isfinite(right)) peak = juce::jmax(peak, std::abs(right));
+                }
+            }
+            ++scenario;
+            check(finite, "Pitch shifter finite output for block " + std::to_string(blockSize) +
+                          " at " + std::to_string(static_cast<int>(semitones)) + " semitones");
+            check(peak < 2.0f, "Pitch shifter bounded peak for block " +
+                               std::to_string(blockSize) + " at " +
+                               std::to_string(static_cast<int>(semitones)) + " semitones");
+        }
+    }
+    check(scenario == 35, "All variable-block pitch stress scenarios executed");
+}
+
+int main() {
+    testSharedDurationAlignment();
+    testBpm();
+    testBpmRejectsNonFiniteSamples();
+    testMatchKey();
+    testBpmBoundaries();
+    testTransportTimestampSanitization();
+    testTransportDiscontinuityDetection();
+    testSeekOffsetReanchoring();
+    testDeckTransitionFadeIn();
+    testScratchInputSanitization();
+    testScratchReversePlayback();
+    testPitchShifterRejectsNonFiniteControls();
+    testPitchShifterScratchTransition();
+    testPitchShifterFrequencyAccuracy();
+    testPitchShifterTransitionClickSafety();
+    testPitchShifterNonFiniteInputAndBlockStress();
+    if (failures != 0) {
+        std::cerr << failures << " DSP test(s) failed.\n";
+        return 1;
+    }
+    std::cout << "All M-1 DSP analysis tests passed.\n";
+    return 0;
+}

@@ -1,31 +1,91 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "ScratchPlayback.h"
 #include <cmath>
 #include <algorithm>
 #include <numeric>
+#include <limits>
+#include <vector>
 
 namespace {
-float readSample(const juce::AudioBuffer<float>& b,int c,double p) noexcept {
- const int n=b.getNumSamples(); if(n<1)return 0.0f;
- p=std::fmod(std::max(0.0,p),double(n));
- const int x=int(p),y=(x+1)%n,cx=juce::jlimit(0,b.getNumChannels()-1,c);
- const float f=float(p-x); const auto*d=b.getReadPointer(cx);
- const float v=d[x]+(d[y]-d[x])*f;
- return std::isfinite(v)?v:0.0f;
+float readSample(const juce::AudioBuffer<float>& b,int channel,double position,bool loop) noexcept {
+ const int count=b.getNumSamples();
+ if(count<=0||channel<0||channel>=b.getNumChannels()||!std::isfinite(position))return 0.0f;
+ if(loop)return m1::scratch::readWrappedSample(b,channel,position);
+ if(position<0.0||position>=static_cast<double>(count))return 0.0f;
+ const int first=static_cast<int>(position), second=juce::jmin(first+1,count-1);
+ const float fraction=static_cast<float>(position-static_cast<double>(first));
+ return b.getSample(channel,first)+(b.getSample(channel,second)-b.getSample(channel,first))*fraction;
 }
 class M1Import final:public juce::ThreadPoolJob{
 public:
- M1Import(HuntericeRecordsM1AudioProcessor&p,int i,juce::File f,std::function<void(bool,juce::String)> cb)
-  :ThreadPoolJob("M-1 import"),owner(p),index(i),file(std::move(f)),done(std::move(cb)){}
+ M1Import(HuntericeRecordsM1AudioProcessor&p,int i,juce::File f,std::uint64_t revision,std::function<void(bool,juce::String)> cb)
+  :ThreadPoolJob("M-1 import"),owner(p),index(i),file(std::move(f)),deckRevision(revision),done(std::move(cb)){}
  JobStatus runJob() override {
-  juce::String e;const bool ok=owner.loadTrack(index,file,e);
+  juce::String e;
+  const bool ok=!shouldExit()&&owner.loadTrack(index,file,e,[this]{return shouldExit()||owner.getTrackRevision(index)!=deckRevision;});
+  if(!ok&&e.isEmpty())e="Import cancelled.";
   if(done){auto cb=done;juce::MessageManager::callAsync([cb,ok,e]{cb(ok,e);});}
   return jobHasFinished;
  }
 private:
- HuntericeRecordsM1AudioProcessor&owner;int index;juce::File file;std::function<void(bool,juce::String)>done;
+ HuntericeRecordsM1AudioProcessor&owner;int index;juce::File file;std::uint64_t deckRevision;std::function<void(bool,juce::String)>done;
 };
 }
+
+class M1StemImport final : public juce::ThreadPoolJob {
+public:
+ M1StemImport(HuntericeRecordsM1AudioProcessor& p,int deck,juce::File folder,std::shared_ptr<const HuntericeRecordsM1AudioProcessor::Track> source,std::function<void(bool,juce::String)> cb)
+  :ThreadPoolJob("M-1 load separated stems"),owner(p),index(deck),directory(std::move(folder)),expectedSource(std::move(source)),done(std::move(cb)){}
+ JobStatus runJob() override {
+  static const char* names[]={"drums","bass","other","vocals"};
+  auto set=std::make_shared<HuntericeRecordsM1AudioProcessor::StemSet>();
+  set->directory=directory.getFullPathName();
+  juce::AudioFormatManager formats;formats.registerBasicFormats();juce::String error;
+  for(int i=0;i<4;++i){
+   if(shouldExit()){error="Stem import cancelled.";break;}
+   auto file=directory.getChildFile(juce::String(names[i])+".wav");
+   std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
+   if(!reader){error="Could not read stem: "+file.getFileName();break;}
+   if(reader->sampleRate<8000.0||reader->sampleRate>192000.0||reader->lengthInSamples<1||reader->lengthInSamples>std::numeric_limits<int>::max()){error="Invalid stem format: "+file.getFileName();break;}
+   if(i==0){
+    set->rate=reader->sampleRate;
+    set->samples=static_cast<int>(reader->lengthInSamples);
+    // Keep stem decoding bounded: four stereo float buffers can otherwise
+    // consume hundreds of MiB and destabilise a DAW on long source material.
+    constexpr std::uint64_t maxStemBytes=448ull*1024ull*1024ull;
+    const auto requiredBytes=static_cast<std::uint64_t>(set->samples)
+        *4ull /* stems */ *2ull /* stereo */ *sizeof(float);
+    if(requiredBytes>maxStemBytes){
+     error="Stem set exceeds the 448 MiB in-memory playback limit. Use a shorter source track.";
+     break;
+    }
+   }else if(std::abs(reader->sampleRate-set->rate)>0.01||std::abs(static_cast<double>(reader->lengthInSamples-set->samples))>2.0){error="Stem files do not have matching sample rates and lengths.";break;}
+   auto& buffer=set->audio[static_cast<size_t>(i)];buffer.setSize(2,set->samples);buffer.clear();
+   const bool stereo=reader->numChannels>1;
+   if(!reader->read(&buffer,0,set->samples,0,true,stereo)){error="Could not decode stem: "+file.getFileName();break;}
+   if(shouldExit()){error="Stem import cancelled.";break;}
+   if(!stereo)buffer.copyFrom(1,0,buffer,0,0,set->samples);
+  }
+  // A stem set must match the source deck timeline, not only match itself.
+  // Demucs may resample, so compare durations rather than sample rates.
+  if(error.isEmpty()&&expectedSource&&set->rate>0.0){
+   const double sourceDuration=static_cast<double>(expectedSource->audio.getNumSamples())/expectedSource->rate;
+   const double stemDuration=static_cast<double>(set->samples)/set->rate;
+   if(std::abs(stemDuration-sourceDuration)>0.1)
+    error="Stem duration does not match the selected deck source (difference exceeds 100 ms).";
+  }
+  const auto currentTrack=owner.getTrack(index);
+  if(error.isEmpty()&&(!currentTrack||currentTrack!=expectedSource))
+   error="The deck source changed while stems were loading; the stale stem set was discarded.";
+  const bool ok=error.isEmpty();
+  if(ok)owner.installStemSet(index,std::move(set));
+  if(done){auto cb=done;juce::MessageManager::callAsync([cb,ok,error]{cb(ok,error);});}
+  return jobHasFinished;
+ }
+private:
+ HuntericeRecordsM1AudioProcessor& owner;int index;juce::File directory;std::shared_ptr<const HuntericeRecordsM1AudioProcessor::Track> expectedSource;std::function<void(bool,juce::String)> done;
+};
 
 class M1KeyMatch final : public juce::ThreadPoolJob {
 public:
@@ -33,8 +93,18 @@ public:
  JobStatus runJob() override {
   auto a=owner.getTrack(0), b=owner.getTrack(1);
   if(!a||!b){finish(false,"Load both decks before using Match Key.");return jobHasFinished;}
-  auto ka=m1::detectKey(a->audio,a->rate); auto kb=m1::detectKey(b->audio,b->rate);
+  auto ka=m1::detectKey(a->audio,a->rate);
+  if(shouldExit())return jobHasFinished;
+  auto kb=m1::detectKey(b->audio,b->rate);
+  if(shouldExit())return jobHasFinished;
   if(ka.tonic<0||kb.tonic<0){finish(false,"Could not detect a stable musical key. Try a longer tonal section.");return jobHasFinished;}
+  // Analysis runs off the audio thread. Do not apply a result if either
+  // deck was replaced while the key detector was working.
+  if(shouldExit())return jobHasFinished;
+  if(owner.getTrack(0)!=a||owner.getTrack(1)!=b){
+   finish(false,"A deck changed during Match Key analysis; the stale result was discarded.");
+   return jobHasFinished;
+  }
   const auto& from=sourceDeck==0?ka:kb; const auto& to=sourceDeck==0?kb:ka;
   const int shift=m1::findBestMatchShift(from,to);
   owner.applyMatchKey(sourceDeck,ka,kb);
@@ -45,10 +115,352 @@ private:
  void finish(bool ok,juce::String message){if(done){auto cb=done;juce::MessageManager::callAsync([cb,ok,message]{cb(ok,message);});}}
  HuntericeRecordsM1AudioProcessor& owner; int sourceDeck; std::function<void(bool,juce::String)> done;
 };
+
+class M1DUJob final : public juce::ThreadPoolJob {
+public:
+ M1DUJob(HuntericeRecordsM1AudioProcessor& p,int deck,juce::File modelDirectory,
+         juce::File outputDirectory,std::function<void(bool,juce::String)> callback)
+  :ThreadPoolJob("M-1 offline DU separation"),owner(p),sourceDeck(deck),
+   modelDir(std::move(modelDirectory)),outputDir(std::move(outputDirectory)),
+   done(std::move(callback)) {}
+
+ JobStatus runJob() override {
+  juce::File temporaryRoot;
+  auto finish=[this](bool ok,juce::String message){
+   if(done){auto callback=done;juce::MessageManager::callAsync([callback,ok,message]{callback(ok,message);});}
+  };
+  if(shouldExit()){finish(false,"DU separation cancelled.");return jobHasFinished;}
+  auto source=owner.getTrack(sourceDeck);
+  if(!source){finish(false,"Load audio into the selected deck before running DU.");return jobHasFinished;}
+  if(!modelDir.isDirectory()){finish(false,"Select the local htdemucs model folder first.");return jobHasFinished;}
+  if(!outputDir.isDirectory()&&!outputDir.createDirectory()){
+   finish(false,"Could not create the selected stems output folder.");return jobHasFinished;
+  }
+
+  temporaryRoot=juce::File::getSpecialLocation(juce::File::tempDirectory)
+      .getChildFile("Hunterice-M1-DU-"+juce::Uuid().toString());
+  if(!temporaryRoot.createDirectory()){
+   finish(false,"Could not create a temporary DU working folder.");return jobHasFinished;
+  }
+  auto cleanup=[&temporaryRoot]{if(temporaryRoot.exists())temporaryRoot.deleteRecursively();};
+  if(shouldExit()){cleanup();finish(false,"DU separation cancelled.");return jobHasFinished;}
+  const auto script=temporaryRoot.getChildFile("m1_du.py");
+  auto sourceName=juce::File(source->path).getFileNameWithoutExtension();
+  if(sourceName.isEmpty())sourceName="source";
+  const auto input=temporaryRoot.getChildFile(sourceName+".wav");
+  if(!script.replaceWithData(M1Assets::m1_du_py,static_cast<size_t>(M1Assets::m1_du_pySize))){
+   cleanup();finish(false,"Could not prepare the embedded DU helper.");return jobHasFinished;
+  }
+
+  juce::WavAudioFormat wavFormat;
+  auto fileStream=std::make_unique<juce::FileOutputStream>(input);
+  if(!fileStream->openedOk()){
+   cleanup();finish(false,"Could not create the temporary source WAV.");return jobHasFinished;
+  }
+  std::unique_ptr<juce::OutputStream> stream(std::move(fileStream));
+  auto writer=wavFormat.createWriterFor(
+      stream,juce::AudioFormatWriterOptions{}
+                 .withSampleRate(source->rate)
+                 .withNumChannels(2)
+                 .withBitsPerSample(24));
+  if(!writer){
+   cleanup();finish(false,"Could not initialise the temporary WAV writer.");return jobHasFinished;
+  }
+  if(shouldExit()){writer.reset();cleanup();finish(false,"DU separation cancelled.");return jobHasFinished;}
+  const int sampleCount=source->audio.getNumSamples();
+  const bool written=writer->writeFromAudioSampleBuffer(source->audio,0,sampleCount);
+  writer.reset();
+  if(!written||!input.existsAsFile()||input.getSize()<=44){
+   cleanup();finish(false,"Could not export the loaded deck to a temporary WAV.");return jobHasFinished;
+  }
+  if(shouldExit()){cleanup();finish(false,"DU separation cancelled.");return jobHasFinished;}
+
+  // Resolve a usable Python 3 interpreter instead of assuming one command name.
+  // M1_PYTHON allows users with a custom/portable installation to override PATH.
+  std::vector<juce::StringArray> pythonCandidates;
+  const auto configuredPython=juce::SystemStats::getEnvironmentVariable("M1_PYTHON",{}).trim();
+  if(configuredPython.isNotEmpty()){
+   juce::StringArray configured;configured.add(configuredPython);
+   pythonCandidates.push_back(configured);
+  }
+#if JUCE_WINDOWS
+  juce::StringArray pyLauncher;pyLauncher.add("py");pyLauncher.add("-3");
+  pythonCandidates.push_back(pyLauncher);
+  juce::StringArray python;python.add("python");pythonCandidates.push_back(python);
+  juce::StringArray python3;python3.add("python3");pythonCandidates.push_back(python3);
+#else
+  juce::StringArray python3;python3.add("python3");pythonCandidates.push_back(python3);
+  juce::StringArray python;python.add("python");pythonCandidates.push_back(python);
+#endif
+  juce::StringArray pythonCommand;
+  for(const auto& candidate:pythonCandidates){
+   auto probeArguments=candidate;
+   probeArguments.add("--version");
+   juce::ChildProcess probe;
+   if(!probe.start(probeArguments,0))continue;
+   const bool probeFinished=probe.waitForProcessToFinish(3000);
+   if(probeFinished&&probe.getExitCode()==0){
+    pythonCommand=candidate;
+    break;
+   }
+   // The probe only runs --version; stop it only if an unusual wrapper hangs.
+   if(!probeFinished)probe.kill();
+  }
+  if(pythonCommand.isEmpty()){
+   cleanup();
+   finish(false,"Python 3 was not found. Install Python 3 and add it to PATH, or set M1_PYTHON to its executable path.");
+   return jobHasFinished;
+  }
+  juce::StringArray arguments;
+  for(const auto& part:pythonCommand)arguments.add(part);
+  arguments.add(script.getFullPathName());
+  arguments.add("--input");arguments.add(input.getFullPathName());
+  arguments.add("--output");arguments.add(outputDir.getFullPathName());
+  arguments.add("--model-dir");arguments.add(modelDir.getFullPathName());
+  const auto logFile=temporaryRoot.getChildFile("du-process.log");
+  arguments.add("--log-file");arguments.add(logFile.getFullPathName());
+  const auto cancelFile=temporaryRoot.getChildFile("du-cancel.request");
+  arguments.add("--cancel-file");arguments.add(cancelFile.getFullPathName());
+  juce::ChildProcess process;
+  // Do not create stdout/stderr pipes here. JUCE's blocking wait does not
+  // drain them, so a verbose child can fill the OS pipe and deadlock.
+  // The helper writes actionable failures to a private log file instead.
+  if(!process.start(arguments,0)){
+   cleanup();finish(false,"Could not start Python. Install Python and Demucs in PATH.");return jobHasFinished;
+  }
+  // Poll with a short interval so ThreadPool::removeAllJobs(true, ...) can
+  // request cancellation without imposing a maximum runtime on normal DU work.
+  bool processFinished=false;
+  while(!shouldExit()){
+   if(process.waitForProcessToFinish(200)){processFinished=true;break;}
+  }
+  if(shouldExit()){
+   // Ask the Python supervisor to terminate Demucs and its entire process tree.
+   // Killing only Python could otherwise leave a CPU-heavy Demucs child alive.
+   cancelFile.replaceWithText("cancel");
+   process.waitForProcessToFinish(-1);
+   cleanup();
+   finish(false,"DU separation cancelled.");
+   return jobHasFinished;
+  }
+  if(!processFinished){
+   cleanup();finish(false,"DU process did not finish cleanly.");return jobHasFinished;
+  }
+  const auto exitCode=process.getExitCode();
+  const juce::String processOutput=logFile.existsAsFile()?logFile.loadFileAsString():juce::String();
+  cleanup();
+  if(exitCode!=0){
+   auto details=processOutput.trim();
+   if(details.isEmpty())details="Demucs returned exit code "+juce::String(exitCode)+".";
+   finish(false,details.substring(0,1200));
+   return jobHasFinished;
+  }
+
+  if(shouldExit()){
+   const auto cancelledFolder=outputDir.getChildFile(source->path.isNotEmpty()
+       ?juce::File(source->path).getFileNameWithoutExtension()
+       :juce::String("source"));
+   if(cancelledFolder.isDirectory())cancelledFolder.deleteRecursively();
+   finish(false,"DU separation cancelled.");
+   return jobHasFinished;
+  }
+  const auto resultFolder=outputDir.getChildFile(source->path.isNotEmpty()
+      ?juce::File(source->path).getFileNameWithoutExtension()
+      :juce::String("source"));
+  if(owner.getTrack(sourceDeck)!=source){
+   // This folder can only have been created by this job: the helper refuses
+   // to overwrite an existing destination. Remove stale output rather than
+   // allowing it to be attached to a replacement track.
+   if(resultFolder.isDirectory())resultFolder.deleteRecursively();
+   finish(false,"Deck source changed during DU separation; stale results were discarded.");
+   return jobHasFinished;
+  }
+  const bool complete=resultFolder.getChildFile("drums.wav").existsAsFile()
+      &&resultFolder.getChildFile("bass.wav").existsAsFile()
+      &&resultFolder.getChildFile("other.wav").existsAsFile()
+      &&resultFolder.getChildFile("vocals.wav").existsAsFile()
+      &&resultFolder.getChildFile("manifest.json").existsAsFile();
+  if(!complete){
+   finish(false,"DU returned success but the four expected stem files were not found.");
+   return jobHasFinished;
+  }
+  finish(true,"DU finished offline: drums, bass, other and vocals saved to "+resultFolder.getFullPathName());
+  return jobHasFinished;
+ }
+private:
+ HuntericeRecordsM1AudioProcessor& owner;
+ int sourceDeck;
+ juce::File modelDir,outputDir;
+ std::function<void(bool,juce::String)> done;
+};
+
+
+class M1StemExportJob final : public juce::ThreadPoolJob {
+public:
+ M1StemExportJob(HuntericeRecordsM1AudioProcessor& p,int deck,juce::File folder,
+                 std::function<void(bool,juce::String)> callback)
+  :ThreadPoolJob("M-1 processed stem export"),owner(p),sourceDeck(deck),
+   outputDirectory(std::move(folder)),done(std::move(callback)) {}
+ JobStatus runJob() override {
+  auto finish=[this](bool ok,juce::String message){
+   if(done){auto cb=done;juce::MessageManager::callAsync([cb,ok,message]{cb(ok,message);});}
+  };
+  if(shouldExit()){finish(false,"Stem export cancelled.");return jobHasFinished;}
+  const auto source=owner.getTrack(sourceDeck);
+  const auto stems=owner.getStemSet(sourceDeck);
+  if(!source||!stems){finish(false,"Run DU and load its four stems before exporting.");return jobHasFinished;}
+  if(owner.getTrack(sourceDeck)!=source){finish(false,"Deck source changed before export.");return jobHasFinished;}
+  if(!outputDirectory.isDirectory()&&!outputDirectory.createDirectory()){
+   finish(false,"Could not create the processed-stem export folder.");return jobHasFinished;
+  }
+  const juce::String suffix=sourceDeck==0?"A":"B";
+  auto targetFolder=outputDirectory.getChildFile("M-1 Deck "+suffix+" Processed");
+  if(!targetFolder.isDirectory()&&!targetFolder.createDirectory()){
+   finish(false,"Could not create the Deck "+suffix+" export folder.");return jobHasFinished;
+  }
+  const auto parameter=[this](const juce::String& id,float fallback){
+   const auto* p=owner.parameters.getRawParameterValue(id);
+   return p?p->load(std::memory_order_relaxed):fallback;
+  };
+  const juce::String deckSuffix=suffix;
+  const bool dEnabled=parameter("dEnable"+deckSuffix,0.0f)>0.5f;
+  const bool dAuto=parameter("dAuto"+deckSuffix,1.0f)>0.5f;
+  const float threshold=parameter("dThreshold"+deckSuffix,-18.0f);
+  const float ratio=parameter("dRatio"+deckSuffix,2.2f);
+  const float low=parameter("dLow"+deckSuffix,0.0f);
+  const float mid=parameter("dMid"+deckSuffix,0.0f);
+  const float high=parameter("dHigh"+deckSuffix,0.0f);
+  const float ceiling=parameter("dLimit"+deckSuffix,-1.0f);
+  const float transient=parameter("dTransient"+deckSuffix,0.0f);
+  const float colour=parameter("color",0.0f);
+  const float mix=parameter("mix"+deckSuffix,0.85f);
+  const float pan=parameter("pan"+deckSuffix,0.0f);
+  const float deckGain=std::pow(mix,2.0f)*0.5f;
+  const float panL=std::cos((pan+1.0f)*juce::MathConstants<float>::pi*0.25f)*deckGain;
+  const float panR=std::sin((pan+1.0f)*juce::MathConstants<float>::pi*0.25f)*deckGain;
+  const double speed=juce::jlimit(0.25,4.0,owner.getPlaybackRatio(sourceDeck));
+  const float semitones=juce::jlimit(-24.0f,24.0f,owner.getPitchShift(sourceDeck)-static_cast<float>(12.0*std::log2(speed)));
+  const double renderRate=stems->rate;
+  const bool soloExists=[&]{
+   for(int i=0;i<4;++i){
+    const juce::String stemNames[]={"Drums","Bass","Other","Vocals"};
+    if(parameter("stemSolo"+stemNames[i]+deckSuffix,0.0f)>0.5f)return true;
+   }
+   return false;
+  }();
+  const juce::String stemNames[]={"Drums","Bass","Other","Vocals"};
+  juce::WavAudioFormat wav;
+  for(int stem=0;stem<4;++stem){
+   if(shouldExit()){finish(false,"Stem export cancelled.");return jobHasFinished;}
+   const juce::String stemName=stemNames[stem];
+   const float stemGain=parameter("stem"+stemName+deckSuffix,1.0f);
+   const bool muted=parameter("stemMute"+stemName+deckSuffix,0.0f)>0.5f;
+   const bool solo=parameter("stemSolo"+stemName+deckSuffix,0.0f)>0.5f;
+   const bool enabled=!muted&&(!soloExists||solo);
+   auto finalFile=targetFolder.getChildFile("Deck_"+suffix+"_"+stemName+"_Processed.wav");
+   auto tempFile=targetFolder.getChildFile(finalFile.getFileNameWithoutExtension()+".partial.wav");
+   tempFile.deleteFile();
+   auto stream=std::make_unique<juce::FileOutputStream>(tempFile);
+   if(!stream->openedOk()){finish(false,"Could not create "+tempFile.getFileName());return jobHasFinished;}
+   std::unique_ptr<juce::OutputStream> outputStream(std::move(stream));
+   auto writer=wav.createWriterFor(outputStream,
+       juce::AudioFormatWriterOptions{}.withSampleRate(renderRate).withNumChannels(2).withBitsPerSample(24));
+   if(!writer){finish(false,"Could not initialise WAV writer for "+stemName);return jobHasFinished;}
+   const int inputSamples=stems->samples;
+   const auto outputSamples64=static_cast<juce::int64>(std::ceil(static_cast<double>(inputSamples)/speed));
+   if(outputSamples64<1||outputSamples64>std::numeric_limits<int>::max()){
+    writer.reset();tempFile.deleteFile();finish(false,"Processed stem duration is outside the supported export range.");return jobHasFinished;
+   }
+   const int outputSamples=static_cast<int>(outputSamples64);
+   m1::PitchShifter shifter;
+   shifter.prepare(renderRate,1024);
+   shifter.setSemitones(semitones);
+   HuntericeRecordsM1AudioProcessor::DState dState;
+   juce::AudioBuffer<float> block(2,1024);
+   int position=0;
+   while(position<outputSamples){
+    if(shouldExit()){writer.reset();tempFile.deleteFile();finish(false,"Stem export cancelled.");return jobHasFinished;}
+    const int count=juce::jmin(1024,outputSamples-position);
+    block.clear(0,0,count);block.clear(1,0,count);
+    for(int n=0;n<count;++n){
+     const double sourcePosition=static_cast<double>(position+n)*speed;
+     float l=enabled?readSample(stems->audio[static_cast<size_t>(stem)],0,sourcePosition,false)*stemGain:0.0f;
+     float r=enabled?readSample(stems->audio[static_cast<size_t>(stem)],1,sourcePosition,false)*stemGain:0.0f;
+     block.setSample(0,n,l);block.setSample(1,n,r);
+    }
+    shifter.process(block,count);
+    for(int n=0;n<count;++n){
+     float l=block.getSample(0,n),r=block.getSample(1,n);
+     if(dEnabled)HuntericeRecordsM1AudioProcessor::processD(dState,l,r,renderRate,threshold,ratio,low,mid,high,ceiling,transient,dAuto);
+     if(colour>0.0001f){
+      const float drive=1.0f+colour*2.8f,norm=1.0f/drive;
+      l+=(std::tanh(l*drive)*norm-l)*colour;
+      r+=(std::tanh(r*drive)*norm-r)*colour;
+     }
+     block.setSample(0,n,l*panL);
+     block.setSample(1,n,r*panR);
+    }
+    if(!writer->writeFromAudioSampleBuffer(block,0,count)){
+     writer.reset();tempFile.deleteFile();finish(false,"Could not write processed "+stemName+" WAV.");return jobHasFinished;
+    }
+    position+=count;
+   }
+   writer.reset();
+   if(!tempFile.existsAsFile()||tempFile.getSize()<=44){
+    tempFile.deleteFile();finish(false,"Processed "+stemName+" WAV is empty.");return jobHasFinished;
+   }
+   finalFile.deleteFile();
+   if(!tempFile.moveFileTo(finalFile)){
+    tempFile.deleteFile();finish(false,"Could not finalise "+stemName+" WAV.");return jobHasFinished;
+   }
+  }
+  if(owner.getTrack(sourceDeck)!=source||owner.getStemSet(sourceDeck)!=stems){
+   finish(false,"Deck changed during export; generated files were kept but are marked stale.");return jobHasFinished;
+  }
+  finish(true,"Processed four stems exported to: "+targetFolder.getFullPathName());
+  return jobHasFinished;
+ }
+private:
+ HuntericeRecordsM1AudioProcessor& owner;
+ int sourceDeck;
+ juce::File outputDirectory;
+ std::function<void(bool,juce::String)> done;
+};
+
 HuntericeRecordsM1AudioProcessor::HuntericeRecordsM1AudioProcessor()
  :AudioProcessor(BusesProperties().withOutput("Output",juce::AudioChannelSet::stereo(),true)),
-  parameters(*this,nullptr,"M1_STATE",makeParameters()){}
-HuntericeRecordsM1AudioProcessor::~HuntericeRecordsM1AudioProcessor(){imports.removeAllJobs(true,-1);}
+  parameters(*this,nullptr,"M1_STATE",makeParameters())
+{
+ const auto cache=[this](const juce::String& id){return parameters.getRawParameterValue(id);};
+ for(int deck=0;deck<2;++deck){
+  const juce::String suffix=deck==0?"A":"B";
+  const char* stemNames[]={"Drums","Bass","Other","Vocals"};
+  for(int stem=0;stem<4;++stem){
+   const juce::String name(stemNames[stem]);
+   stemGainParams[static_cast<size_t>(deck)][static_cast<size_t>(stem)]=cache("stem"+name+suffix);
+   stemMuteParams[static_cast<size_t>(deck)][static_cast<size_t>(stem)]=cache("stemMute"+name+suffix);
+   stemSoloParams[static_cast<size_t>(deck)][static_cast<size_t>(stem)]=cache("stemSolo"+name+suffix);
+  }
+  auto& d=deckDParams[static_cast<size_t>(deck)];
+  d[0]=cache("dEnable"+suffix); d[1]=cache("dAuto"+suffix);
+  d[2]=cache("dThreshold"+suffix); d[3]=cache("dRatio"+suffix);
+  d[4]=cache("dLow"+suffix); d[5]=cache("dMid"+suffix);
+  d[6]=cache("dHigh"+suffix); d[7]=cache("dLimit"+suffix);
+  d[8]=cache("dTransient"+suffix);
+  mixParams[static_cast<size_t>(deck)]=cache("mix"+suffix);
+  panParams[static_cast<size_t>(deck)]=cache("pan"+suffix);
+ }
+ colorParam=cache("color");
+ callbackGate=std::make_shared<CallbackGate>();
+ callbackGate->owner=this;
+}
+HuntericeRecordsM1AudioProcessor::~HuntericeRecordsM1AudioProcessor(){
+ // Block queued restore callbacks before waiting for workers. A callback that
+ // already entered the gate finishes first; later callbacks see a null owner.
+ if(callbackGate){std::lock_guard<std::mutex> lock(callbackGate->mutex);callbackGate->owner=nullptr;}
+ duJobs.removeAllJobs(true,-1);
+ imports.removeAllJobs(true,-1);
+}
 
 juce::AudioProcessorValueTreeState::ParameterLayout HuntericeRecordsM1AudioProcessor::makeParameters(){
  using P=juce::AudioParameterFloat;
@@ -59,6 +471,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout HuntericeRecordsM1AudioProce
  p.add(std::make_unique<P>("panB","Track B Pan",-1.0f,1.0f,0.0f));
  p.add(std::make_unique<P>("color","Color Tone",0.0f,1.0f,0.0f));
  p.add(std::make_unique<P>("scratch","Scratch",0.0f,1.0f,0.0f));
+ for(const auto& deck : {juce::String("A"),juce::String("B")})
+  for(const auto* stem : {"Drums","Bass","Other","Vocals"}){
+   p.add(std::make_unique<P>("stem"+juce::String(stem)+deck,"Stem "+juce::String(stem)+" "+deck,0.0f,1.0f,1.0f));
+   p.add(std::make_unique<juce::AudioParameterBool>("stemMute"+juce::String(stem)+deck,"Mute "+juce::String(stem)+" "+deck,false));
+   p.add(std::make_unique<juce::AudioParameterBool>("stemSolo"+juce::String(stem)+deck,"Solo "+juce::String(stem)+" "+deck,false));
+  }
  for(const auto& deck : {juce::String("A"),juce::String("B")}){
   p.add(std::make_unique<juce::AudioParameterBool>("dEnable"+deck,"D Rack "+deck,false));
   p.add(std::make_unique<juce::AudioParameterBool>("dAuto"+deck,"D Auto "+deck,true));
@@ -79,9 +497,15 @@ void HuntericeRecordsM1AudioProcessor::prepareToPlay(double sr,int maximumBlockS
  deckBufferA.setSize(2,safeBlock); deckBufferB.setSize(2,safeBlock);
  shifterA.prepare(rate,safeBlock); shifterB.prepare(rate,safeBlock);
  for(auto*s:{&gainA,&gainB,&panA,&panB,&colorA,&colorB})s->reset(rate,0.025);
+ transitionFadeA.reset(rate,0.008);transitionFadeB.reset(rate,0.008);
+ transitionFadeA.setCurrentAndTargetValue(1.0f);transitionFadeB.setCurrentAndTargetValue(1.0f);
+ audioRevisionA=deckRevisionA.load(std::memory_order_relaxed);
+ audioRevisionB=deckRevisionB.load(std::memory_order_relaxed);
  gainA.setCurrentAndTargetValue(.5f);gainB.setCurrentAndTargetValue(.5f);
  colorA.setCurrentAndTargetValue(0.0f);colorB.setCurrentAndTargetValue(0.0f);
  panA.setCurrentAndTargetValue(0);panB.setCurrentAndTargetValue(0);
+ for(auto& level:stemLevelA){level.reset(rate,0.012);level.setCurrentAndTargetValue(1.0f);}
+ for(auto& level:stemLevelB){level.reset(rate,0.012);level.setCurrentAndTargetValue(1.0f);}
  dStateA=DState{};dStateB=DState{};masterLimiterEnvelope=0.0f;
 }
 
@@ -152,45 +576,120 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
 {
     juce::ScopedNoDenormals noDenormals;
     out.clear();
-    auto* playHead = getPlayHead();
-    if (playHead == nullptr) return;
-    const auto position = playHead->getPosition();
+    auto* hostPlayHead = getPlayHead();
+    const auto position = hostPlayHead != nullptr ? hostPlayHead->getPosition()
+                                               : juce::Optional<juce::AudioPlayHead::PositionInfo>{};
+    // M-1 owns its BPM clock. The DAW supplies transport position only;
+    // host tempo must not alter deck playback or scratch sensitivity.
+    hostBpmAvailable.store(false, std::memory_order_release);
     if (!position || !position->getIsPlaying()) {
+        // Clear delay-line history once when transport stops. This prevents
+        // stale pre-stop audio from leaking into the next playback start.
+        if (wasPlaying) {
+            shifterA.reset();
+            shifterB.reset();
+            dStateA = DState{};
+            dStateB = DState{};
+            masterLimiterEnvelope = 0.0f;
+        }
+        wasPlaying = false;
+        hasPreviousTransport = false;
         fallbackTime = 0.0;
         hostTime.store(0.0);
         return;
     }
 
-    const double transportTime = position->getTimeInSeconds().orFallback(fallbackTime);
-    fallbackTime = transportTime + static_cast<double>(out.getNumSamples()) / rate;
-    hostTime.store(transportTime);
+    const double reportedTransportTime = position->getTimeInSeconds().orFallback(fallbackTime);
+    const double transportTime = m1::scratch::sanitizeTransportTime(reportedTransportTime, fallbackTime);
+    const double blockDuration = static_cast<double>(out.getNumSamples()) / rate;
+    const double expectedTransportTime = transportTime + blockDuration;
+    // A seek, loop wrap, or host reposition is a discontinuity. Reset the
+    // pitch-shifter delay lines so audio from the old location cannot bleed
+    // into the newly selected position.
+    const double discontinuityTolerance = juce::jmax(0.05, blockDuration * 2.0);
+    const bool transportDiscontinuity = !wasPlaying || !hasPreviousTransport
+        || m1::scratch::isTransportDiscontinuity(
+            transportTime, expectedNextTransportTime, discontinuityTolerance);
+    if (transportDiscontinuity) {
+        shifterA.reset();
+        shifterB.reset();
+        dStateA = DState{};
+        dStateB = DState{};
+        m1::scratch::beginFadeIn(transitionFadeA);
+        m1::scratch::beginFadeIn(transitionFadeB);
+        audioRevisionA=deckRevisionA.load(std::memory_order_acquire);
+        audioRevisionB=deckRevisionB.load(std::memory_order_acquire);
+        masterLimiterEnvelope = 0.0f;
+    } else {
+        const auto revisionA=deckRevisionA.load(std::memory_order_acquire);
+        if(revisionA!=audioRevisionA){
+            audioRevisionA=revisionA;
+            shifterA.reset();
+            dStateA=DState{};
+            m1::scratch::beginFadeIn(transitionFadeA);
+        }
+        const auto revisionB=deckRevisionB.load(std::memory_order_acquire);
+        if(revisionB!=audioRevisionB){
+            audioRevisionB=revisionB;
+            shifterB.reset();
+            dStateB=DState{};
+            m1::scratch::beginFadeIn(transitionFadeB);
+        }
+    }
+    wasPlaying = true;
+    hasPreviousTransport = true;
+    expectedNextTransportTime = expectedTransportTime;
+    fallbackTime = expectedTransportTime;
+    // Publish the transport time at the end of this block. UI seek/BPM/Scratch
+    // updates are then anchored to the position the host will report for the
+    // next block, avoiding a one-block jump when a gesture ends between blocks.
+    hostTime.store(expectedTransportTime);
     const auto trackA = std::atomic_load(&a);
     const auto trackB = std::atomic_load(&b);
+    const auto stemSetA = std::atomic_load(&stemsA);
+    const auto stemSetB = std::atomic_load(&stemsB);
     if (!trackA && !trackB) return;
+    float stemGainA[4]{},stemGainB[4]{}; bool stemMuteA[4]{},stemMuteB[4]{},stemSoloA[4]{},stemSoloB[4]{};
+    for(int st=0;st<4;++st){
+     const auto index=static_cast<size_t>(st);
+     const auto* ga=stemGainParams[0][index]; const auto* gb=stemGainParams[1][index];
+     const auto* ma=stemMuteParams[0][index]; const auto* mb=stemMuteParams[1][index];
+     const auto* sa=stemSoloParams[0][index]; const auto* sb=stemSoloParams[1][index];
+     stemGainA[st]=ga?ga->load(std::memory_order_relaxed):1.0f;
+     stemGainB[st]=gb?gb->load(std::memory_order_relaxed):1.0f;
+     stemMuteA[st]=ma&&ma->load(std::memory_order_relaxed)>0.5f;
+     stemMuteB[st]=mb&&mb->load(std::memory_order_relaxed)>0.5f;
+     stemSoloA[st]=sa&&sa->load(std::memory_order_relaxed)>0.5f;
+     stemSoloB[st]=sb&&sb->load(std::memory_order_relaxed)>0.5f;
+    }
 
-    shifterA.setSemitones(pitchShiftA.load());
-    shifterB.setSemitones(pitchShiftB.load());
-    gainA.setTargetValue(std::pow(parameters.getRawParameterValue("mixA")->load(), 2.0f) * 0.5f);
-    gainB.setTargetValue(std::pow(parameters.getRawParameterValue("mixB")->load(), 2.0f) * 0.5f);
-    panA.setTargetValue(parameters.getRawParameterValue("panA")->load());
-    panB.setTargetValue(parameters.getRawParameterValue("panB")->load());
-    const float colorControl=parameters.getRawParameterValue("color")->load();
+    const bool anySoloA=std::any_of(std::begin(stemSoloA),std::end(stemSoloA),[](bool v){return v;});
+    const bool anySoloB=std::any_of(std::begin(stemSoloB),std::end(stemSoloB),[](bool v){return v;});
+    for(int st=0;st<4;++st){
+     stemLevelA[static_cast<size_t>(st)].setTargetValue((!stemMuteA[st]&&(!anySoloA||stemSoloA[st]))?stemGainA[st]:0.0f);
+     stemLevelB[static_cast<size_t>(st)].setTargetValue((!stemMuteB[st]&&(!anySoloB||stemSoloB[st]))?stemGainB[st]:0.0f);
+    }
+    const auto loadCached=[](const RawParameter* value,float fallback) noexcept {
+        return value!=nullptr?value->load(std::memory_order_relaxed):fallback;
+    };
+    gainA.setTargetValue(std::pow(loadCached(mixParams[0],0.85f),2.0f)*0.5f);
+    gainB.setTargetValue(std::pow(loadCached(mixParams[1],0.85f),2.0f)*0.5f);
+    panA.setTargetValue(loadCached(panParams[0],0.0f));
+    panB.setTargetValue(loadCached(panParams[1],0.0f));
+    const float colorControl=loadCached(colorParam,0.0f);
     colorA.setTargetValue(colorControl); colorB.setTargetValue(colorControl);
 
-    const bool dEnableA = parameters.getRawParameterValue("dEnableA")->load() > 0.5f;
-    const bool dEnableB = parameters.getRawParameterValue("dEnableB")->load() > 0.5f;
-    const bool dAutoA = parameters.getRawParameterValue("dAutoA")->load() > 0.5f;
-    const bool dAutoB = parameters.getRawParameterValue("dAutoB")->load() > 0.5f;
-    const auto get = [this](const juce::String& id, float fallback) {
-        const auto* value = parameters.getRawParameterValue(id);
-        return value != nullptr ? value->load() : fallback;
-    };
-    const float thA=get("dThresholdA",-18.0f), raA=get("dRatioA",2.2f);
-    const float loA=get("dLowA",0.0f), miA=get("dMidA",0.0f), hiA=get("dHighA",0.0f);
-    const float liA=get("dLimitA",-1.0f), trA=get("dTransientA",0.0f);
-    const float thB=get("dThresholdB",-18.0f), raB=get("dRatioB",2.2f);
-    const float loB=get("dLowB",0.0f), miB=get("dMidB",0.0f), hiB=get("dHighB",0.0f);
-    const float liB=get("dLimitB",-1.0f), trB=get("dTransientB",0.0f);
+    const auto& dA=deckDParams[0]; const auto& dB=deckDParams[1];
+    const bool dEnableA=loadCached(dA[0],0.0f)>0.5f;
+    const bool dEnableB=loadCached(dB[0],0.0f)>0.5f;
+    const bool dAutoA=loadCached(dA[1],1.0f)>0.5f;
+    const bool dAutoB=loadCached(dB[1],1.0f)>0.5f;
+    const float thA=loadCached(dA[2],-18.0f),raA=loadCached(dA[3],2.2f);
+    const float loA=loadCached(dA[4],0.0f),miA=loadCached(dA[5],0.0f),hiA=loadCached(dA[6],0.0f);
+    const float liA=loadCached(dA[7],-1.0f),trA=loadCached(dA[8],0.0f);
+    const float thB=loadCached(dB[2],-18.0f),raB=loadCached(dB[3],2.2f);
+    const float loB=loadCached(dB[4],0.0f),miB=loadCached(dB[5],0.0f),hiB=loadCached(dB[6],0.0f);
+    const float liB=loadCached(dB[7],-1.0f),trB=loadCached(dB[8],0.0f);
 
     const double speedA=getPlaybackRatio(0), speedB=getPlaybackRatio(1);
     const bool scratchingA=scratchActiveA.load(std::memory_order_relaxed);
@@ -199,8 +698,13 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     const double playbackB=scratchingB?scratchVelocityB.load(std::memory_order_relaxed):speedB;
     shifterA.setSemitones(scratchingA?0.0f:juce::jlimit(-24.0f,24.0f,pitchShiftA.load()-static_cast<float>(12.0*std::log2(speedA))));
     shifterB.setSemitones(scratchingB?0.0f:juce::jlimit(-24.0f,24.0f,pitchShiftB.load()-static_cast<float>(12.0*std::log2(speedB))));
-    const double sourceStartA=scratchingA?scratchPositionA.load(std::memory_order_relaxed)*(trackA?trackA->rate:48000.0):(transportTime*speedA+seekA.load())*(trackA?trackA->rate:48000.0);
-    const double sourceStartB=scratchingB?scratchPositionB.load(std::memory_order_relaxed)*(trackB?trackB->rate:48000.0):(transportTime*speedB+seekB.load())*(trackB?trackB->rate:48000.0);
+    // Snapshot the scratch heads once per block. The UI can move either head
+    // while this block is rendering, so the audio thread must not later publish
+    // a stale position over a newer mouse-drag update.
+    const double scratchStartA=scratchingA?scratchPositionA.load(std::memory_order_relaxed):0.0;
+    const double scratchStartB=scratchingB?scratchPositionB.load(std::memory_order_relaxed):0.0;
+    const double sourceStartA=scratchingA?scratchStartA*(trackA?trackA->rate:48000.0):(transportTime*speedA+seekA.load())*(trackA?trackA->rate:48000.0);
+    const double sourceStartB=scratchingB?scratchStartB*(trackB?trackB->rate:48000.0):(transportTime*speedB+seekB.load())*(trackB?trackB->rate:48000.0);
     const int totalSamples=out.getNumSamples();
     const int chunkCapacity=deckBufferA.getNumSamples();
     // Host blocks can exceed the prepareToPlay hint. Process bounded chunks:
@@ -212,15 +716,28 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
         for (int i=0;i<chunk;++i) {
             const double sampleA=sourceStartA+static_cast<double>(offset+i)*playbackA*(trackA?trackA->rate/rate:1.0);
             const double sampleB=sourceStartB+static_cast<double>(offset+i)*playbackB*(trackB?trackB->rate/rate:1.0);
-            deckBufferA.setSample(0,i,trackA?readSample(trackA->audio,0,sampleA):0.0f);
-            deckBufferA.setSample(1,i,trackA?readSample(trackA->audio,trackA->audio.getNumChannels()>1?1:0,sampleA):0.0f);
-            deckBufferB.setSample(0,i,trackB?readSample(trackB->audio,0,sampleB):0.0f);
-            deckBufferB.setSample(1,i,trackB?readSample(trackB->audio,trackB->audio.getNumChannels()>1?1:0,sampleB):0.0f);
+            if(stemSetA){
+             float l=0.0f,r=0.0f;const double stemPosition=sampleA*(stemSetA->rate/(trackA?trackA->rate:stemSetA->rate));
+             for(int st=0;st<4;++st){const float level=stemLevelA[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetA->audio[static_cast<size_t>(st)],0,stemPosition,loopA.load(std::memory_order_relaxed))*level;r+=readSample(stemSetA->audio[static_cast<size_t>(st)],1,stemPosition,loopA.load(std::memory_order_relaxed))*level;}}
+             deckBufferA.setSample(0,i,l);deckBufferA.setSample(1,i,r);
+            }else{
+             deckBufferA.setSample(0,i,trackA?readSample(trackA->audio,0,sampleA,loopA.load(std::memory_order_relaxed)):0.0f);
+             deckBufferA.setSample(1,i,trackA?readSample(trackA->audio,trackA->audio.getNumChannels()>1?1:0,sampleA,loopA.load(std::memory_order_relaxed)):0.0f);
+            }
+            if(stemSetB){
+             float l=0.0f,r=0.0f;const double stemPosition=sampleB*(stemSetB->rate/(trackB?trackB->rate:stemSetB->rate));
+             for(int st=0;st<4;++st){const float level=stemLevelB[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetB->audio[static_cast<size_t>(st)],0,stemPosition,loopB.load(std::memory_order_relaxed))*level;r+=readSample(stemSetB->audio[static_cast<size_t>(st)],1,stemPosition,loopB.load(std::memory_order_relaxed))*level;}}
+             deckBufferB.setSample(0,i,l);deckBufferB.setSample(1,i,r);
+            }else{
+             deckBufferB.setSample(0,i,trackB?readSample(trackB->audio,0,sampleB,loopB.load(std::memory_order_relaxed)):0.0f);
+             deckBufferB.setSample(1,i,trackB?readSample(trackB->audio,trackB->audio.getNumChannels()>1?1:0,sampleB,loopB.load(std::memory_order_relaxed)):0.0f);
+            }
         }
         shifterA.process(deckBufferA, chunk);
         shifterB.process(deckBufferB, chunk);
         for (int i=0;i<chunk;++i) {
-            const float ga=gainA.getNextValue(), gb=gainB.getNextValue();
+            const float ga=gainA.getNextValue()*transitionFadeA.getNextValue();
+            const float gb=gainB.getNextValue()*transitionFadeB.getNextValue();
             const float pa=panA.getNextValue(), pb=panB.getNextValue();
             float aL=deckBufferA.getSample(0,i), aR=deckBufferA.getSample(1,i);
             float bL=deckBufferB.getSample(0,i), bR=deckBufferB.getSample(1,i);
@@ -249,21 +766,99 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     }
     if(scratchingA && trackA){
         const double duration=static_cast<double>(trackA->audio.getNumSamples())/trackA->rate;
-        double next=scratchPositionA.load(std::memory_order_relaxed)+static_cast<double>(totalSamples)/rate*playbackA;
+        double next=scratchStartA+static_cast<double>(totalSamples)/rate*playbackA;
         if(duration>0.0){next=std::fmod(next,duration);if(next<0.0)next+=duration;}
-        scratchPositionA.store(next,std::memory_order_relaxed);
+        // Publish the rendered head only if the UI has not moved it since the
+        // block snapshot. A failed compare/exchange deliberately preserves the
+        // newer position supplied by the user's drag.
+        double expected=scratchStartA;
+        scratchPositionA.compare_exchange_strong(expected,next,std::memory_order_relaxed);
     }
     if(scratchingB && trackB){
         const double duration=static_cast<double>(trackB->audio.getNumSamples())/trackB->rate;
-        double next=scratchPositionB.load(std::memory_order_relaxed)+static_cast<double>(totalSamples)/rate*playbackB;
+        double next=scratchStartB+static_cast<double>(totalSamples)/rate*playbackB;
         if(duration>0.0){next=std::fmod(next,duration);if(next<0.0)next+=duration;}
-        scratchPositionB.store(next,std::memory_order_relaxed);
+        double expected=scratchStartB;
+        scratchPositionB.compare_exchange_strong(expected,next,std::memory_order_relaxed);
     }
 }
 
-std::shared_ptr<const HuntericeRecordsM1AudioProcessor::Track> HuntericeRecordsM1AudioProcessor::getTrack(int i)const{return i==0?std::atomic_load(&a):std::atomic_load(&b);}
-void HuntericeRecordsM1AudioProcessor::loadTrackAsync(int i,const juce::File&f,std::function<void(bool,juce::String)>cb){imports.addJob(new M1Import(*this,i,f,std::move(cb)),true);}
-bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::String&e){
+std::shared_ptr<const HuntericeRecordsM1AudioProcessor::Track> HuntericeRecordsM1AudioProcessor::getTrack(int i)const{if(i<0||i>1)return nullptr;return i==0?std::atomic_load(&a):std::atomic_load(&b);}
+std::uint64_t HuntericeRecordsM1AudioProcessor::getTrackRevision(int i)const noexcept{
+ return i<0||i>1?0:trackRevision[static_cast<size_t>(i)].load(std::memory_order_acquire);
+}
+void HuntericeRecordsM1AudioProcessor::clearTrack(int i){
+ if(i<0||i>1)return;
+ const int otherDeck=1-i;
+ const double anchorTime=hostTime.load(std::memory_order_relaxed);
+ const bool otherScratching=(otherDeck==0?scratchActiveA:scratchActiveB).load(std::memory_order_relaxed);
+ const double otherPosition=otherScratching
+  ?(otherDeck==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed)
+  :juce::jmax(0.0,anchorTime*getPlaybackRatio(otherDeck)
+       +(otherDeck==0?seekA:seekB).load(std::memory_order_relaxed));
+ trackRevision[static_cast<size_t>(i)].fetch_add(1,std::memory_order_acq_rel);
+ auto old=i==0?std::atomic_exchange(&a,std::shared_ptr<Track>{})
+              :std::atomic_exchange(&b,std::shared_ptr<Track>{});
+ auto oldStems=i==0?std::atomic_exchange(&stemsA,std::shared_ptr<const StemSet>{})
+                    :std::atomic_exchange(&stemsB,std::shared_ptr<const StemSet>{});
+ if(old||oldStems){
+  std::lock_guard<std::mutex> lock(retiredMutex);
+  if(old)retired.push_back(std::move(old));
+  if(oldStems)retiredStemSets.push_back(std::move(oldStems));
+ }
+ (i==0?bpmA:bpmB).store(120.0);
+ (i==0?detectedBpmA:detectedBpmB).store(120.0);
+ (i==0?seekA:seekB).store(0.0);
+ (i==0?scratchActiveA:scratchActiveB).store(false,std::memory_order_release);
+ (i==0?scratchVelocityA:scratchVelocityB).store(0.0);
+ (i==0?deckRevisionA:deckRevisionB).fetch_add(1,std::memory_order_release);
+ (i==0?keyA:keyB).store(-1);
+ (i==0?pitchShiftA:pitchShiftB).store(0.0f);
+ (otherDeck==0?seekA:seekB).store(
+  m1::scratch::seekOffsetForPosition(otherPosition,anchorTime,getPlaybackRatio(otherDeck)),std::memory_order_relaxed);
+}
+std::shared_ptr<const HuntericeRecordsM1AudioProcessor::StemSet> HuntericeRecordsM1AudioProcessor::getStemSet(int i)const{return i==0?std::atomic_load(&stemsA):(i==1?std::atomic_load(&stemsB):nullptr);}
+void HuntericeRecordsM1AudioProcessor::installStemSet(int i,std::shared_ptr<const StemSet> set){
+ if(i<0||i>1)return;
+ auto old=i==0?std::atomic_exchange(&stemsA,std::move(set)):std::atomic_exchange(&stemsB,std::move(set));
+ if(old){std::lock_guard<std::mutex> lock(retiredMutex);retiredStemSets.push_back(std::move(old));}
+}
+void HuntericeRecordsM1AudioProcessor::loadStemSetAsync(int i,const juce::File& folder,std::function<void(bool,juce::String)> cb){
+ if(i<0||i>1){if(cb)cb(false,"Invalid deck selection.");return;}
+ const auto source=getTrack(i);
+ if(!source){if(cb)cb(false,"Load audio into the selected deck before loading stems.");return;}
+ imports.addJob(new M1StemImport(*this,i,folder,source,std::move(cb)),true);
+}
+void HuntericeRecordsM1AudioProcessor::loadTrackAsync(int i,const juce::File&f,std::function<void(bool,juce::String)>cb){
+ if(i<0||i>1){if(cb)cb(false,"Invalid deck selection.");return;}
+ const auto revision=trackRevision[static_cast<size_t>(i)].fetch_add(1,std::memory_order_acq_rel)+1;
+ imports.addJob(new M1Import(*this,i,f,revision,std::move(cb)),true);
+}
+void HuntericeRecordsM1AudioProcessor::separateTrackAsync(
+ int deck,const juce::File& modelDirectory,const juce::File& outputDirectory,
+ std::function<void(bool,juce::String)> callback){
+ if(deck<0||deck>1){
+  if(callback)callback(false,"Invalid deck selection.");
+  return;
+ }
+ duJobs.addJob(new M1DUJob(*this,deck,modelDirectory,outputDirectory,std::move(callback)),true);
+}
+
+
+void HuntericeRecordsM1AudioProcessor::exportProcessedStemsAsync(
+ int deck,const juce::File& outputDirectory,std::function<void(bool,juce::String)> callback){
+ if(deck<0||deck>1){if(callback)callback(false,"Invalid deck selection.");return;}
+ imports.addJob(new M1StemExportJob(*this,deck,outputDirectory,std::move(callback)),true);
+}
+
+void HuntericeRecordsM1AudioProcessor::cancelSeparation() noexcept {
+ // Request cooperative cancellation; the worker terminates the Python/Demucs
+ // process tree and removes its private temporary files before completing.
+ duJobs.removeAllJobs(true,0);
+}
+bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::String&e,
+ const std::function<bool()>& shouldCancel){
+ if(shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
  if(i<0||i>1||!f.existsAsFile()){e="File not found";return false;}
  juce::AudioFormatManager fm;fm.registerBasicFormats();std::unique_ptr<juce::AudioFormatReader>rd(fm.createReaderFor(f));
  if(!rd||rd->sampleRate<8000||rd->sampleRate>96000||rd->lengthInSamples<1){e="Unsupported audio or sample rate (8–96 kHz supported)";return false;}
@@ -271,9 +866,11 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
  auto tr=std::make_shared<Track>();tr->audio.setSize(2,n);tr->audio.clear();tr->rate=rd->sampleRate;tr->path=f.getFullPathName();
  const bool stereo=rd->numChannels>1;
  if(!rd->read(&tr->audio,0,n,0,true,stereo)){e="Audio decode failed";return false;}
+ if(shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
  if(!stereo)tr->audio.copyFrom(1,0,tr->audio,0,0,n);
  tr->peaks.resize(640);
  for(size_t p=0;p<tr->peaks.size();++p){
+  if((p&15u)==0u&&shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
   const auto sampleCount=static_cast<size_t>(n);
   const int s=static_cast<int>(p*sampleCount/tr->peaks.size());
   const int z=juce::jmax(s+1,static_cast<int>((p+1)*sampleCount/tr->peaks.size()));
@@ -281,13 +878,30 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
   for(int c=0;c<2;++c)for(int j=s;j<juce::jmin(z,n);++j)v=juce::jmax(v,std::abs(tr->audio.getSample(c,j)));
   tr->peaks[p]=v;
  }
- auto old=i==0?std::atomic_exchange(&a,tr):std::atomic_exchange(&b,tr);
- if(old){std::lock_guard<std::mutex>l(retiredMutex);retired.push_back(std::move(old));}
+ if(shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
  const auto bpmResult=m1::detectBpm(tr->audio,tr->rate);
+ if(shouldCancel&&shouldCancel()){e="Import cancelled.";return false;}
+ const int otherDeck=1-i;
+ const double anchorTime=hostTime.load(std::memory_order_relaxed);
+ const bool otherScratching=(otherDeck==0?scratchActiveA:scratchActiveB).load(std::memory_order_relaxed);
+ const double otherPosition=otherScratching
+  ?(otherDeck==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed)
+  :juce::jmax(0.0,anchorTime*getPlaybackRatio(otherDeck)
+       +(otherDeck==0?seekA:seekB).load(std::memory_order_relaxed));
+ auto old=i==0?std::atomic_exchange(&a,tr):std::atomic_exchange(&b,tr);
+ auto oldStems=i==0?std::atomic_exchange(&stemsA,std::shared_ptr<const StemSet>{})
+                   :std::atomic_exchange(&stemsB,std::shared_ptr<const StemSet>{});
+ if(old||oldStems){std::lock_guard<std::mutex>l(retiredMutex);
+  if(old)retired.push_back(std::move(old));
+  if(oldStems)retiredStemSets.push_back(std::move(oldStems));
+ }
  const double detected=bpmResult.valid()?bpmResult.bpm:120.0;
  (i==0?detectedBpmA:detectedBpmB).store(detected);
  (i==0?bpmA:bpmB).store(detected);
+ (i==0?bpmOffsetA:bpmOffsetB).store(0.0);
  (i==0?seekA:seekB).store(0.0);
+ (otherDeck==0?seekA:seekB).store(
+  m1::scratch::seekOffsetForPosition(otherPosition,anchorTime,getPlaybackRatio(otherDeck)),std::memory_order_relaxed);
  e.clear();return true;
 }
 void HuntericeRecordsM1AudioProcessor::matchKeyAsync(int deck,std::function<void(bool,juce::String)> cb){
@@ -305,63 +919,87 @@ juce::String HuntericeRecordsM1AudioProcessor::getDetectedKey(int deck)const{
  static const char* names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
  return juce::String(names[k])+((deck==0?minorA:minorB).load()?" minor":" major");
 }
-float HuntericeRecordsM1AudioProcessor::getPitchShift(int deck)const{return(deck==0?pitchShiftA:pitchShiftB).load();}
+float HuntericeRecordsM1AudioProcessor::getPitchShift(int deck)const{return deck<0||deck>1?0.0f:(deck==0?pitchShiftA:pitchShiftB).load();}
 
-void HuntericeRecordsM1AudioProcessor::adjustBpm(int i,double d){setBpm(i,getBpm(i)+d);}
+void HuntericeRecordsM1AudioProcessor::adjustBpm(int i,double d){if(i<0||i>1||!std::isfinite(d))return;setBpm(i,getBpm(i)+d);}
 void HuntericeRecordsM1AudioProcessor::setBpm(int i,double v){
- auto& target=i==0?bpmA:bpmB;
- auto& offset=i==0?seekA:seekB;
- const double oldRatio=getPlaybackRatio(i);
- const double sourcePosition=hostTime.load()*oldRatio+offset.load();
- target.store(juce::jlimit(60.0,200.0,v));
- const double newRatio=getPlaybackRatio(i);
- offset.store(sourcePosition-hostTime.load()*newRatio);
+ if(i<0||i>1||!std::isfinite(v))return;
+ const double anchorTime=hostTime.load(std::memory_order_relaxed);
+ const auto currentPosition=[&](int deck){
+  const bool scratching=(deck==0?scratchActiveA:scratchActiveB).load(std::memory_order_relaxed);
+  if(scratching)return (deck==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed);
+  return juce::jmax(0.0,anchorTime*getPlaybackRatio(deck)
+       +(deck==0?seekA:seekB).load(std::memory_order_relaxed));
+ };
+ const double positionA=currentPosition(0),positionB=currentPosition(1);
+ (i==0?bpmA:bpmB).store(juce::jlimit(20.0,400.0,v),std::memory_order_relaxed);
+ seekA.store(m1::scratch::seekOffsetForPosition(positionA,anchorTime,getPlaybackRatio(0)),std::memory_order_relaxed);
+ seekB.store(m1::scratch::seekOffsetForPosition(positionB,anchorTime,getPlaybackRatio(1)),std::memory_order_relaxed);
 }
-double HuntericeRecordsM1AudioProcessor::getBpm(int i)const{return(i==0?bpmA:bpmB).load();}
-double HuntericeRecordsM1AudioProcessor::getDetectedBpm(int i)const{return(i==0?detectedBpmA:detectedBpmB).load();}
+double HuntericeRecordsM1AudioProcessor::getBpm(int i)const{
+ if(i<0||i>1)return 120.0;
+ return (i==0?bpmA:bpmB).load(std::memory_order_relaxed);
+}
+double HuntericeRecordsM1AudioProcessor::getDetectedBpm(int i)const{return i<0||i>1?120.0:(i==0?detectedBpmA:detectedBpmB).load();}
+bool HuntericeRecordsM1AudioProcessor::isHostBpmAvailable()const noexcept{return hostBpmAvailable.load(std::memory_order_acquire);}
 double HuntericeRecordsM1AudioProcessor::getPlaybackRatio(int i)const noexcept{
- const double detected=juce::jmax(1.0,getDetectedBpm(i));
- const double target=i==0?bpmA.load():bpmB.load();
- return juce::jlimit(0.25,4.0,target/detected);
+ if(i<0||i>1)return 1.0;
+ const auto trackA=getTrack(0),trackB=getTrack(1);
+ const double durationA=trackA&&trackA->rate>0.0
+  ?static_cast<double>(trackA->audio.getNumSamples())/trackA->rate:0.0;
+ const double durationB=trackB&&trackB->rate>0.0
+  ?static_cast<double>(trackB->audio.getNumSamples())/trackB->rate:0.0;
+ return m1::alignedPlaybackRatio(i,durationA,getBpm(0),getDetectedBpm(0),
+                                  durationB,getBpm(1),getDetectedBpm(1));
 }
+void HuntericeRecordsM1AudioProcessor::setLoopEnabled(int i,bool enabled) noexcept{if(i==0)loopA.store(enabled,std::memory_order_release);else if(i==1)loopB.store(enabled,std::memory_order_release);}
+bool HuntericeRecordsM1AudioProcessor::isLoopEnabled(int i)const noexcept{return i==0?loopA.load(std::memory_order_acquire):(i==1?loopB.load(std::memory_order_acquire):false);}
 void HuntericeRecordsM1AudioProcessor::seek(int i,double s){
+ if(i<0||i>1||!std::isfinite(s))return;
  const double ratio=getPlaybackRatio(i);
- (i==0?seekA:seekB).store(s-hostTime.load()*ratio);
+ const double anchorTime=hostTime.load(std::memory_order_relaxed);
+ (i==0?seekA:seekB).store(m1::scratch::seekOffsetForPosition(s,anchorTime,ratio),std::memory_order_relaxed);
+ (i==0?deckRevisionA:deckRevisionB).fetch_add(1,std::memory_order_release);
 }
 double HuntericeRecordsM1AudioProcessor::position(int i)const{
+ if(i<0||i>1)return 0.0;
  auto t=getTrack(i);if(!t||t->audio.getNumSamples()==0)return 0;
  const double d=t->audio.getNumSamples()/t->rate;
  if((i==0?scratchActiveA:scratchActiveB).load(std::memory_order_relaxed))
   return juce::jlimit(0.0,d,(i==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed));
- return std::fmod(juce::jmax(0.0,hostTime.load()*getPlaybackRatio(i)+(i==0?seekA:seekB).load()),d);
+ const double raw=juce::jmax(0.0,hostTime.load()*getPlaybackRatio(i)+(i==0?seekA:seekB).load());
+ return isLoopEnabled(i)?std::fmod(raw,d):juce::jlimit(0.0,d,raw);
 }
 void HuntericeRecordsM1AudioProcessor::beginScratch(int i,double seconds){
  if(i<0||i>1)return;
  auto t=getTrack(i);if(!t||t->rate<=0.0)return;
  const double duration=static_cast<double>(t->audio.getNumSamples())/t->rate;
- const double pos=juce::jlimit(0.0,juce::jmax(0.0,duration-1.0/t->rate),seconds);
+ const double pos=m1::scratch::clampScratchPosition(seconds,duration,t->rate);
  (i==0?scratchPositionA:scratchPositionB).store(pos,std::memory_order_relaxed);
  (i==0?scratchVelocityA:scratchVelocityB).store(0.0,std::memory_order_relaxed);
  (i==0?scratchActiveA:scratchActiveB).store(true,std::memory_order_release);
+ (i==0?deckRevisionA:deckRevisionB).fetch_add(1,std::memory_order_release);
 }
 void HuntericeRecordsM1AudioProcessor::updateScratch(int i,double seconds,double velocity){
  if(i<0||i>1)return;
  auto t=getTrack(i);if(!t||t->rate<=0.0)return;
  const double duration=static_cast<double>(t->audio.getNumSamples())/t->rate;
- const double pos=juce::jlimit(0.0,juce::jmax(0.0,duration-1.0/t->rate),seconds);
+ const double pos=m1::scratch::clampScratchPosition(seconds,duration,t->rate);
  const float amount=parameters.getRawParameterValue("scratch")->load();
  const double sensitivity=0.25+2.75*static_cast<double>(amount);
  (i==0?scratchPositionA:scratchPositionB).store(pos,std::memory_order_relaxed);
- (i==0?scratchVelocityA:scratchVelocityB).store(juce::jlimit(-6.0,6.0,velocity*sensitivity),std::memory_order_relaxed);
+ (i==0?scratchVelocityA:scratchVelocityB).store(m1::scratch::sanitizeScratchVelocity(velocity,sensitivity),std::memory_order_relaxed);
 }
 void HuntericeRecordsM1AudioProcessor::endScratch(int i){
  if(i<0||i>1)return;
  auto& active=i==0?scratchActiveA:scratchActiveB;
  if(!active.load(std::memory_order_acquire))return;
  const double pos=(i==0?scratchPositionA:scratchPositionB).load(std::memory_order_relaxed);
- (i==0?seekA:seekB).store(pos-hostTime.load(std::memory_order_relaxed)*getPlaybackRatio(i),std::memory_order_relaxed);
+ const double anchorTime=hostTime.load(std::memory_order_relaxed);
+ (i==0?seekA:seekB).store(m1::scratch::seekOffsetForPosition(pos,anchorTime,getPlaybackRatio(i)),std::memory_order_relaxed);
  (i==0?scratchVelocityA:scratchVelocityB).store(0.0,std::memory_order_relaxed);
  active.store(false,std::memory_order_release);
+ (i==0?deckRevisionA:deckRevisionB).fetch_add(1,std::memory_order_release);
 }
 void HuntericeRecordsM1AudioProcessor::setEditorSize(int width,int height) noexcept {
  editorWidth.store(juce::jlimit(688,2064,width),std::memory_order_relaxed);
@@ -375,23 +1013,49 @@ juce::Point<int> HuntericeRecordsM1AudioProcessor::getEditorSize() const noexcep
 void HuntericeRecordsM1AudioProcessor::collectRetired(){
  std::lock_guard<std::mutex>l(retiredMutex);
  retired.erase(std::remove_if(retired.begin(),retired.end(),[](auto&p){return p.use_count()==1;}),retired.end());
+ retiredStemSets.erase(std::remove_if(retiredStemSets.begin(),retiredStemSets.end(),[](auto&p){return p.use_count()==1;}),retiredStemSets.end());
 }
 void HuntericeRecordsM1AudioProcessor::getStateInformation(juce::MemoryBlock&d){
  auto s=parameters.copyState();auto x=getTrack(0),y=getTrack(1);
  s.setProperty("aPath",x?x->path:juce::String(),nullptr);s.setProperty("bPath",y?y->path:juce::String(),nullptr);
- s.setProperty("aBpm",bpmA.load(),nullptr);s.setProperty("bBpm",bpmB.load(),nullptr);
+ auto sa=getStemSet(0),sb=getStemSet(1);
+ s.setProperty("aStemPath",sa?sa->directory:juce::String(),nullptr);s.setProperty("bStemPath",sb?sb->directory:juce::String(),nullptr);
+ s.setProperty("aBpm",getBpm(0),nullptr);s.setProperty("bBpm",getBpm(1),nullptr);
+ s.setProperty("aLoop",loopA.load(),nullptr);s.setProperty("bLoop",loopB.load(),nullptr);
  s.setProperty("editorWidth",editorWidth.load(),nullptr);s.setProperty("editorHeight",editorHeight.load(),nullptr);
  if(auto xml=s.createXml())copyXmlToBinary(*xml,d);
 }
-void HuntericeRecordsM1AudioProcessor::restorePath(int i,juce::String p,double targetBpm){if(p.isNotEmpty())loadTrackAsync(i,juce::File(p),[this,i,targetBpm](bool ok,juce::String){if(ok && targetBpm>=60.0)setBpm(i,targetBpm);});}
+void HuntericeRecordsM1AudioProcessor::restorePath(int i,juce::String p,double targetBpm,juce::String stemPath){
+ if(p.isNotEmpty()){
+  const auto gate=callbackGate;
+  loadTrackAsync(i,juce::File(p),[gate,i,p,targetBpm,stemPath](bool ok,juce::String){
+   if(!ok||!gate)return;
+   // A worker may post this callback just before processor teardown. The
+   // shared gate serialises callback access with destructor invalidation.
+   std::lock_guard<std::mutex> lock(gate->mutex);
+   auto* processor=gate->owner;
+   if(!processor)return;
+   // State restoration is asynchronous. A user may load a different track
+   // before this callback is dispatched; never apply the saved BPM or stems
+   // to that replacement deck.
+   const auto restoredTrack=processor->getTrack(i);
+   if(!restoredTrack||restoredTrack->path!=p)return;
+   if(targetBpm>=60.0)processor->setBpm(i,targetBpm);
+   if(stemPath.isNotEmpty())processor->loadStemSetAsync(i,juce::File(stemPath),{});
+  });
+ }
+}
 void HuntericeRecordsM1AudioProcessor::setStateInformation(const void*d,int n){
  std::unique_ptr<juce::XmlElement>x(getXmlFromBinary(d,n));if(!x)return;
  auto s=juce::ValueTree::fromXml(*x);if(!s.isValid()||!s.hasType("M1_STATE"))return;
  auto ap=s.getProperty("aPath").toString(),bp=s.getProperty("bPath").toString();
+ auto asp=s.getProperty("aStemPath").toString(),bsp=s.getProperty("bStemPath").toString();
  const double av=s.getProperty("aBpm",120.0),bv=s.getProperty("bBpm",120.0);
+ const bool al=s.getProperty("aLoop",true),bl=s.getProperty("bLoop",true);
  setEditorSize(static_cast<int>(s.getProperty("editorWidth",1032)),static_cast<int>(s.getProperty("editorHeight",576)));
- for(auto*k:{"aPath","bPath","aBpm","bBpm","editorWidth","editorHeight"})s.removeProperty(k,nullptr);
- parameters.replaceState(s);bpmA.store(av);bpmB.store(bv);restorePath(0,ap,av);restorePath(1,bp,bv);
+ for(auto*k:{"aPath","bPath","aStemPath","bStemPath","aBpm","bBpm","aLoop","bLoop","editorWidth","editorHeight"})s.removeProperty(k,nullptr);
+ parameters.replaceState(s);bpmA.store(av);bpmB.store(bv);loopA.store(al);loopB.store(bl);bpmOffsetA.store(0.0);bpmOffsetB.store(0.0);
+ restorePath(0,ap,av,asp);restorePath(1,bp,bv,bsp);
 }
 juce::AudioProcessorEditor* HuntericeRecordsM1AudioProcessor::createEditor(){return new HuntericeRecordsM1AudioProcessorEditor(*this);}
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter(){return new HuntericeRecordsM1AudioProcessor();}

@@ -19,7 +19,12 @@ BpmResult detectBpm(const juce::AudioBuffer<float>& audio, double sampleRate) {
         double energy=0.0; int count=0;
         for(int c=0;c<channels;++c) {
             const auto* samples=audio.getReadPointer(c);
-            for(int i=start;i<end;++i) { const double v=samples[i]; energy+=v*v; ++count; }
+            for(int i=start;i<end;++i) {
+                // Imported audio is external input. Ignore non-finite samples so
+                // one damaged value cannot poison the entire RMS/onset envelope.
+                const double v=std::isfinite(samples[i])?static_cast<double>(samples[i]):0.0;
+                energy+=v*v; ++count;
+            }
         }
         const double rms=count>0?std::sqrt(energy/count):0.0;
         envelope[static_cast<size_t>(frame)]=static_cast<float>(std::max(0.0,rms-previousRms));
@@ -62,9 +67,25 @@ BpmResult detectBpm(const juce::AudioBuffer<float>& audio, double sampleRate) {
             refinedLag+=juce::jlimit(-0.5,0.5,0.5*(l-r)/denom);
     }
     double bpm=60.0*fps/refinedLag;
-    while(bpm<minBpm) bpm*=2.0;
-    while(bpm>maxBpm) bpm*=0.5;
-    if(bpm<minBpm || bpm>maxBpm) return result;
+    constexpr double boundaryTolerance=0.02;
+
+    // Keep estimates just outside the supported range at the nearest boundary.
+    // Only perform octave folding when the estimate is clearly outside tolerance.
+    if(bpm<minBpm) {
+        if(bpm>=minBpm*(1.0-boundaryTolerance)) {
+            bpm=minBpm;
+        } else {
+            while(bpm<minBpm) bpm*=2.0;
+        }
+    }
+    if(bpm>maxBpm) {
+        if(bpm<=maxBpm*(1.0+boundaryTolerance)) {
+            bpm=maxBpm;
+        } else {
+            while(bpm>maxBpm) bpm*=0.5;
+        }
+    }
+    if(!std::isfinite(bpm) || bpm<minBpm || bpm>maxBpm) return result;
     double meanScore=0.0;
     for(int lag=minLag;lag<=maxLag;++lag) meanScore+=scores[static_cast<size_t>(lag)];
     meanScore/=static_cast<double>(maxLag-minLag+1);

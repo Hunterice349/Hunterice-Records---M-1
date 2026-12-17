@@ -1,0 +1,97 @@
+name: M-1 supplied artwork audit
+on:
+  push:
+    branches: [work/m1-du-sampler-ui-20261215]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install archive and image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends p7zip-full
+          python -m pip install --upgrade Pillow
+      - name: Restore supplied artwork archive from main
+        run: |
+          git fetch origin main --depth=1
+          git restore --source=FETCH_HEAD -- "Hunterice Records - M-1.rar"
+      - name: Verify and extract the exact supplied archive
+        run: |
+          test -s "Hunterice Records - M-1.rar"
+          mkdir -p extracted audit
+          echo "=== Archive metadata ==="
+          file "Hunterice Records - M-1.rar"
+          sha256sum "Hunterice Records - M-1.rar"
+          echo "=== Archive directory listing ==="
+          7z l -slt "Hunterice Records - M-1.rar" 2>&1 | tee audit/archive-list.txt
+          echo "=== Extraction log ==="
+          set +e
+          7z x "Hunterice Records - M-1.rar" -oextracted -y 2>&1 | tee audit/extract.log
+          extract_status=${PIPESTATUS[0]}
+          set -e
+          echo "7-Zip extraction exit code: $extract_status"
+          echo "=== Extracted files ==="
+          find extracted -type f -printf '%P | %s bytes\\n' | tee audit/extracted-files.txt
+          if [ "$extract_status" -gt 1 ] || [ -z "$(find extracted -type f -print -quit)" ]; then
+            echo "::error::Archive extraction produced no files or reported a fatal error. See archive-list.txt and extract.log."
+            exit 1
+          fi
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+          import json, csv
+          root = Path("extracted")
+          files = sorted(p for p in root.rglob("*") if p.is_file())
+          image_ext = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+          rows = []
+          thumbs = []
+          for p in files:
+              rel = p.relative_to(root).as_posix()
+              row = {"path": rel, "bytes": p.stat().st_size, "format": "", "width": 0, "height": 0, "mode": "", "has_alpha": False}
+              if p.suffix.lower() in image_ext:
+                  try:
+                      with Image.open(p) as im:
+                          row.update(format=im.format or "", width=im.width, height=im.height, mode=im.mode, has_alpha=("A" in im.getbands()))
+                          preview = im.convert("RGBA")
+                          preview.thumbnail((220, 150))
+                          tile = Image.new("RGB", (240, 190), "#20252b")
+                          bg = Image.new("RGBA", preview.size, "#555555")
+                          bg.alpha_composite(preview)
+                          tile.paste(bg.convert("RGB"), ((240-preview.width)//2, 4))
+                          draw = ImageDraw.Draw(tile)
+                          draw.text((8, 158), rel[:34], fill="white")
+                          draw.text((8, 174), f"{im.width}x{im.height} {im.mode}", fill="#b9d8e8")
+                          thumbs.append(tile)
+                  except Exception as e:
+                      row["image_error"] = str(e)
+              rows.append(row)
+          Path("audit").mkdir(exist_ok=True)
+          (Path("audit")/"manifest.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+          with (Path("audit")/"manifest.csv").open("w", newline="", encoding="utf-8-sig") as f:
+              w=csv.DictWriter(f, fieldnames=sorted({k for r in rows for k in r}))
+              w.writeheader(); w.writerows(rows)
+          if thumbs:
+              cols=4; tilew,tileh=240,190
+              sheet=Image.new("RGB",(cols*tilew, ((len(thumbs)+cols-1)//cols)*tileh),"#101419")
+              for i,t in enumerate(thumbs): sheet.paste(t,((i%cols)*tilew,(i//cols)*tileh))
+              sheet.save(Path("audit")/"contact-sheet.jpg", quality=90)
+          keywords=("интерфейс","кноп","блок","визуал","крут","scratch","color","bpm","match","mk","du","arrow","стрел")
+          matches=[r for r in rows if any(k in r["path"].casefold() for k in keywords)]
+          print(f"ARCHIVE FILES: {len(rows)}")
+          print(f"IMAGE FILES: {sum(1 for r in rows if r['format'])}")
+          print("KEY ASSET CANDIDATES:")
+          for r in matches: print(f"{r['path']} | {r['bytes']} bytes | {r['width']}x{r['height']} | {r['mode']}")
+          print("Full manifest and contact sheet are uploaded as artifacts.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M1-original-artwork-audit
+          path: audit/
+          if-no-files-found: error
+          retention-days: 30

@@ -1,9 +1,9 @@
 name: M-1 Cross-platform build
 on:
   push:
-    branches: [main, feature/m1-vst3-foundation, feature/m1-d-processing-rack, feature/m1-match-key, feature/m1-color-scratch-scrub]
+    branches: [main, feature/m1-vst3-foundation, feature/m1-d-processing-rack, feature/m1-match-key, feature/m1-color-scratch-scrub, work/m1-du-sampler-ui-20261215]
   pull_request:
-    branches: [main]
+    branches: [main, work/m1-du-sampler-ui-20261215]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,10 +17,20 @@ jobs:
           - os: ubuntu-22.04
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Validate offline DU helper
+        run: |
+          python -m py_compile tools/du/m1_du.py
+          python -m unittest discover -s tools/du -p "test_*.py" -v
+      - name: Generate and validate M-1 source meshes
+        run: |
+          python tools/3d/generate_m1_chassis.py
+          python tools/3d/generate_m1_panel_hardware.py
+          python tools/3d/generate_m1_controls.py
+          python tools/3d/validate_obj.py Assets/Models/chassis/M1_chassis_blockout.obj Assets/Models/panel/M1_panel_hardware.obj Assets/Models/controls/M1_controls.obj
       - name: Restore supplied artwork archive from main
         run: |
           git fetch origin main --depth=1
@@ -38,17 +48,21 @@ jobs:
         run: |
           python -m pip install --upgrade pip Pillow
           python scripts/prepare_assets.py
+      - name: Render and validate mesh-derived control atlases
+        run: python tools/3d/render_m1_atlases.py
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DM1_BUILD_AU=OFF
-      - name: Build VST3
-        run: cmake --build build --config Release --target HuntericeRecordsM1_VST3 --parallel 2
+      - name: Build VST3 and DSP tests
+        run: cmake --build build --config Release --target HuntericeRecordsM1_VST3 M1DspTests --parallel 2
+      - name: Run deterministic DSP tests
+        run: ctest --test-dir build -C Release --output-on-failure
       - name: Collect bundles
         shell: bash
         run: |
           mkdir -p package
           find build -type d \( -name '*.vst3' -o -name '*.component' \) -print0 | while IFS= read -r -d '' p; do cp -R "$p" package/; done
           test -n "$(find package -mindepth 1 -maxdepth 1 -type d -print -quit)"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Hunterice-Records-M1-${{ runner.os }}
           path: package/
