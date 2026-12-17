@@ -695,15 +695,15 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     const bool scratchingB=scratchActiveB.load(std::memory_order_relaxed);
     bool loopReadA=loopA.load(std::memory_order_relaxed);
     bool loopReadB=loopB.load(std::memory_order_relaxed);
-    if(getDurationAlignmentMode()==m1::DurationAlignmentMode::RepeatShort && trackA && trackB &&
-       trackA->rate>0.0 && trackB->rate>0.0 && !scratchingA && !scratchingB){
+    if(getDurationAlignmentMode()==m1::DurationAlignmentMode::RepeatShort &&
+       trackA && trackB && trackA->rate>0.0 && trackB->rate>0.0 &&
+       !scratchingA && !scratchingB){
      const double durationA=static_cast<double>(trackA->audio.getNumSamples())/trackA->rate/speedA;
      const double durationB=static_cast<double>(trackB->audio.getNumSamples())/trackB->rate/speedB;
-     const auto alignment=m1::calculateDurationAlignment(durationA,durationB,m1::DurationAlignmentMode::RepeatShort);
-     if(alignment.valid && alignment.repeatCount>1){
-      if(durationA<durationB)loopReadA=true;
-      else if(durationB<durationA)loopReadB=true;
-     }
+     loopReadA=m1::shouldRepeatDeck(durationA,durationB,0);
+     loopReadB=m1::shouldRepeatDeck(durationA,durationB,1);
+     loopReadA=loopReadA||loopA.load(std::memory_order_relaxed);
+     loopReadB=loopReadB||loopB.load(std::memory_order_relaxed);
     }
     const double playbackA=scratchingA?scratchVelocityA.load(std::memory_order_relaxed):speedA;
     const double playbackB=scratchingB?scratchVelocityB.load(std::memory_order_relaxed):speedB;
@@ -997,8 +997,7 @@ double HuntericeRecordsM1AudioProcessor::position(int i)const{
   if(aTrack&&bTrack&&aTrack->rate>0.0&&bTrack->rate>0.0){
    const double durationA=static_cast<double>(aTrack->audio.getNumSamples())/aTrack->rate/getPlaybackRatio(0);
    const double durationB=static_cast<double>(bTrack->audio.getNumSamples())/bTrack->rate/getPlaybackRatio(1);
-   const auto alignment=m1::calculateDurationAlignment(durationA,durationB,m1::DurationAlignmentMode::RepeatShort);
-   autoRepeat=alignment.valid&&alignment.repeatCount>1&&((i==0&&durationA<durationB)||(i==1&&durationB<durationA));
+   autoRepeat=m1::shouldRepeatDeck(durationA,durationB,i);
   }
  }
  return (isLoopEnabled(i)||autoRepeat)?std::fmod(raw,d):juce::jlimit(0.0,d,raw);
