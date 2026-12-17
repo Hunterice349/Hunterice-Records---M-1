@@ -85,6 +85,18 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  const char*ids[]={"color","scratch","mixA","panA","mixB","panB"};
  juce::Slider*sl[]={&color,&scratch,&mixA,&panA,&mixB,&panB};
  for(int i=0;i<6;++i)attach[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.parameters,ids[i],*sl[i]);
+ scratch.setScratchGestureCallback([this](int phase,double delta,double velocity){
+  if(phase==0){
+   scratchOriginA=proc.position(0);scratchOriginB=proc.position(1);
+   if(proc.getTrack(0))proc.beginScratch(0,scratchOriginA);
+   if(proc.getTrack(1))proc.beginScratch(1,scratchOriginB);
+  }else if(phase==1){
+   if(proc.getTrack(0))proc.updateScratch(0,scratchOriginA+delta,velocity);
+   if(proc.getTrack(1))proc.updateScratch(1,scratchOriginB+delta,velocity);
+  }else{
+   proc.endScratch(0);proc.endScratch(1);
+  }
+ });
 
  addAndMakeVisible(dPanel);dPanel.setVisible(false);dPanel.setAlwaysOnTop(true);
  addAndMakeVisible(stemPanel);stemPanel.setVisible(false);stemPanel.setAlwaysOnTop(true);
@@ -236,6 +248,27 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::
  valueEditor.setText(juce::String(getValue(),3),juce::dontSendNotification);
  valueEditor.setBounds(getLocalBounds().withSizeKeepingCentre(76,24));
  valueEditor.setVisible(true);valueEditor.toFront(true);valueEditor.showEditor();
+}
+void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDown(const juce::MouseEvent& e){
+ juce::Slider::mouseDown(e);
+ if(!scratchGesture)return;
+ scratchStartY=e.position.y;scratchLastDelta=0.0;
+ scratchLastTimeMs=juce::Time::getMillisecondCounterHiRes();
+ scratchGesture(0,0.0,0.0);
+}
+void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDrag(const juce::MouseEvent& e){
+ juce::Slider::mouseDrag(e);
+ if(!scratchGesture)return;
+ const double delta=-(static_cast<double>(e.position.y)-scratchStartY)*0.01;
+ const double now=juce::Time::getMillisecondCounterHiRes();
+ const double dt=juce::jmax(0.001,(now-scratchLastTimeMs)*0.001);
+ const double velocity=(delta-scratchLastDelta)/dt;
+ scratchGesture(1,delta,velocity);
+ scratchLastDelta=delta;scratchLastTimeMs=now;
+}
+void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseUp(const juce::MouseEvent& e){
+ juce::Slider::mouseUp(e);
+ if(scratchGesture)scratchGesture(2,scratchLastDelta,0.0);
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
