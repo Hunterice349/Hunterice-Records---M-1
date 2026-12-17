@@ -85,3 +85,32 @@ validation, output publication, duration/format checks, preservation of
 existing results, and cancellation signaling. CI does not contain the large
 official model checkpoint and therefore does not replace a real local
 Demucs smoke test on a user's machine.
+
+## Processed stem export and DAW drag-and-drop
+
+After a DU stem set has been loaded into Deck A or B, open the DU menu and choose the
+matching Stem Mixer. Use **Export Processed Stems** to render four independent WAV files
+into the configured stems output folder, under `M-1 Deck A Processed` or
+`M-1 Deck B Processed`.
+
+The offline render snapshots the current deck settings and applies:
+
+- Stem Mixer Gain, Mute, and Solo state for each stem.
+- The deck's Match Key semitone shift and pitch compensation for its current shared-BPM
+  playback ratio. The rendered WAV duration follows that deck's current shared-duration
+  playback setting.
+- The deck D Rack compressor, EQ, limiter, and transient controls when enabled.
+- Color, deck Mix gain, and Pan.
+
+When rendering individual files, nonlinear D Rack processing is run independently on each
+stem. Therefore, summing the four exported files is not guaranteed to be bit-identical to
+the live D Rack result, which processes the combined deck signal. The live playback path
+is not modified by offline export.
+
+Once export completes, use **Drag Drums**, **Drag Bass**, **Drag Other**, or **Drag Vocals**
+in the Stem Mixer to start an external file drag into a compatible DAW. This is a standard
+file drag operation; automatic track placement and acceptance depend on the receiving DAW.
+
+The exporter writes 24-bit stereo WAV files at the stem sample rate. The output duration is
+derived from the deck's current playback ratio. Export is performed on a worker thread and
+does not render inside the audio callback.
