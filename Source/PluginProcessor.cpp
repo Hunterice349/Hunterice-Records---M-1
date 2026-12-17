@@ -294,6 +294,139 @@ private:
  std::function<void(bool,juce::String)> done;
 };
 
+
+class M1StemExportJob final : public juce::ThreadPoolJob {
+public:
+ M1StemExportJob(HuntericeRecordsM1AudioProcessor& p,int deck,juce::File folder,
+                 std::function<void(bool,juce::String)> callback)
+  :ThreadPoolJob("M-1 processed stem export"),owner(p),sourceDeck(deck),
+   outputDirectory(std::move(folder)),done(std::move(callback)) {}
+ JobStatus runJob() override {
+  auto finish=[this](bool ok,juce::String message){
+   if(done){auto cb=done;juce::MessageManager::callAsync([cb,ok,message]{cb(ok,message);});}
+  };
+  if(shouldExit()){finish(false,"Stem export cancelled.");return jobHasFinished;}
+  const auto source=owner.getTrack(sourceDeck);
+  const auto stems=owner.getStemSet(sourceDeck);
+  if(!source||!stems){finish(false,"Run DU and load its four stems before exporting.");return jobHasFinished;}
+  if(owner.getTrack(sourceDeck)!=source){finish(false,"Deck source changed before export.");return jobHasFinished;}
+  if(!outputDirectory.isDirectory()&&!outputDirectory.createDirectory()){
+   finish(false,"Could not create the processed-stem export folder.");return jobHasFinished;
+  }
+  const juce::String suffix=sourceDeck==0?"A":"B";
+  auto targetFolder=outputDirectory.getChildFile("M-1 Deck "+suffix+" Processed");
+  if(!targetFolder.isDirectory()&&!targetFolder.createDirectory()){
+   finish(false,"Could not create the Deck "+suffix+" export folder.");return jobHasFinished;
+  }
+  const auto parameter=[this](const juce::String& id,float fallback){
+   const auto* p=owner.parameters.getRawParameterValue(id);
+   return p?p->load(std::memory_order_relaxed):fallback;
+  };
+  const juce::String deckSuffix=suffix;
+  const bool dEnabled=parameter("dEnable"+deckSuffix,0.0f)>0.5f;
+  const bool dAuto=parameter("dAuto"+deckSuffix,1.0f)>0.5f;
+  const float threshold=parameter("dThreshold"+deckSuffix,-18.0f);
+  const float ratio=parameter("dRatio"+deckSuffix,2.2f);
+  const float low=parameter("dLow"+deckSuffix,0.0f);
+  const float mid=parameter("dMid"+deckSuffix,0.0f);
+  const float high=parameter("dHigh"+deckSuffix,0.0f);
+  const float ceiling=parameter("dLimit"+deckSuffix,-1.0f);
+  const float transient=parameter("dTransient"+deckSuffix,0.0f);
+  const float colour=parameter("color",0.0f);
+  const float mix=parameter("mix"+deckSuffix,0.85f);
+  const float pan=parameter("pan"+deckSuffix,0.0f);
+  const float deckGain=std::pow(mix,2.0f)*0.5f;
+  const float panL=std::cos((pan+1.0f)*juce::MathConstants<float>::pi*0.25f)*deckGain;
+  const float panR=std::sin((pan+1.0f)*juce::MathConstants<float>::pi*0.25f)*deckGain;
+  const double speed=juce::jlimit(0.25,4.0,owner.getPlaybackRatio(sourceDeck));
+  const float semitones=juce::jlimit(-24.0f,24.0f,owner.getPitchShift(sourceDeck)-static_cast<float>(12.0*std::log2(speed)));
+  const double renderRate=stems->rate;
+  const auto& dParams=owner.deckDParams[static_cast<size_t>(sourceDeck)];
+  const bool soloExists=[&]{
+   for(int i=0;i<4;++i){
+    const juce::String stemNames[]={"Drums","Bass","Other","Vocals"};
+    if(parameter("stemSolo"+stemNames[i]+deckSuffix,0.0f)>0.5f)return true;
+   }
+   return false;
+  }();
+  const juce::String stemNames[]={"Drums","Bass","Other","Vocals"};
+  juce::WavAudioFormat wav;
+  for(int stem=0;stem<4;++stem){
+   if(shouldExit()){finish(false,"Stem export cancelled.");return jobHasFinished;}
+   const juce::String stemName=stemNames[stem];
+   const float stemGain=parameter("stem"+stemName+deckSuffix,1.0f);
+   const bool muted=parameter("stemMute"+stemName+deckSuffix,0.0f)>0.5f;
+   const bool solo=parameter("stemSolo"+stemName+deckSuffix,0.0f)>0.5f;
+   const bool enabled=!muted&&(!soloExists||solo);
+   auto finalFile=targetFolder.getChildFile("Deck_"+suffix+"_"+stemName+"_Processed.wav");
+   auto tempFile=targetFolder.getChildFile(finalFile.getFileNameWithoutExtension()+".partial.wav");
+   tempFile.deleteFile();
+   auto stream=std::make_unique<juce::FileOutputStream>(tempFile);
+   if(!stream->openedOk()){finish(false,"Could not create "+tempFile.getFileName());return jobHasFinished;}
+   auto writer=wav.createWriterFor(std::unique_ptr<juce::OutputStream>(std::move(stream)),
+       juce::AudioFormatWriterOptions{}.withSampleRate(renderRate).withNumChannels(2).withBitsPerSample(24));
+   if(!writer){finish(false,"Could not initialise WAV writer for "+stemName);return jobHasFinished;}
+   const int inputSamples=stems->samples;
+   const auto outputSamples64=static_cast<juce::int64>(std::ceil(static_cast<double>(inputSamples)/speed));
+   if(outputSamples64<1||outputSamples64>std::numeric_limits<int>::max()){
+    writer.reset();tempFile.deleteFile();finish(false,"Processed stem duration is outside the supported export range.");return jobHasFinished;
+   }
+   const int outputSamples=static_cast<int>(outputSamples64);
+   m1::PitchShifter shifter;
+   shifter.prepare(renderRate,1024);
+   shifter.setSemitones(semitones);
+   HuntericeRecordsM1AudioProcessor::DState dState;
+   juce::AudioBuffer<float> block(2,1024);
+   int position=0;
+   while(position<outputSamples){
+    if(shouldExit()){writer.reset();tempFile.deleteFile();finish(false,"Stem export cancelled.");return jobHasFinished;}
+    const int count=juce::jmin(1024,outputSamples-position);
+    block.clear(0,0,count);block.clear(1,0,count);
+    for(int n=0;n<count;++n){
+     const double sourcePosition=static_cast<double>(position+n)*speed;
+     float l=enabled?readSample(stems->audio[static_cast<size_t>(stem)],0,sourcePosition,false)*stemGain:0.0f;
+     float r=enabled?readSample(stems->audio[static_cast<size_t>(stem)],1,sourcePosition,false)*stemGain:0.0f;
+     block.setSample(0,n,l);block.setSample(1,n,r);
+    }
+    shifter.process(block,count);
+    for(int n=0;n<count;++n){
+     float l=block.getSample(0,n),r=block.getSample(1,n);
+     if(dEnabled)HuntericeRecordsM1AudioProcessor::processD(dState,l,r,renderRate,threshold,ratio,low,mid,high,ceiling,transient,dAuto);
+     if(colour>0.0001f){
+      const float drive=1.0f+colour*2.8f,norm=1.0f/drive;
+      l+=(std::tanh(l*drive)*norm-l)*colour;
+      r+=(std::tanh(r*drive)*norm-r)*colour;
+     }
+     block.setSample(0,n,l*panL);
+     block.setSample(1,n,r*panR);
+    }
+    if(!writer->writeFromAudioSampleBuffer(block,0,count)){
+     writer.reset();tempFile.deleteFile();finish(false,"Could not write processed "+stemName+" WAV.");return jobHasFinished;
+    }
+    position+=count;
+   }
+   writer.reset();
+   if(!tempFile.existsAsFile()||tempFile.getSize()<=44){
+    tempFile.deleteFile();finish(false,"Processed "+stemName+" WAV is empty.");return jobHasFinished;
+   }
+   finalFile.deleteFile();
+   if(!tempFile.moveFileTo(finalFile)){
+    tempFile.deleteFile();finish(false,"Could not finalise "+stemName+" WAV.");return jobHasFinished;
+   }
+  }
+  if(owner.getTrack(sourceDeck)!=source||owner.getStemSet(sourceDeck)!=stems){
+   finish(false,"Deck changed during export; generated files were kept but are marked stale.");return jobHasFinished;
+  }
+  finish(true,"Processed four stems exported to: "+targetFolder.getFullPathName());
+  return jobHasFinished;
+ }
+private:
+ HuntericeRecordsM1AudioProcessor& owner;
+ int sourceDeck;
+ juce::File outputDirectory;
+ std::function<void(bool,juce::String)> done;
+};
+
 HuntericeRecordsM1AudioProcessor::HuntericeRecordsM1AudioProcessor()
  :AudioProcessor(BusesProperties().withOutput("Output",juce::AudioChannelSet::stereo(),true)),
   parameters(*this,nullptr,"M1_STATE",makeParameters())
@@ -709,6 +842,13 @@ void HuntericeRecordsM1AudioProcessor::separateTrackAsync(
   return;
  }
  duJobs.addJob(new M1DUJob(*this,deck,modelDirectory,outputDirectory,std::move(callback)),true);
+}
+
+
+void HuntericeRecordsM1AudioProcessor::exportProcessedStemsAsync(
+ int deck,const juce::File& outputDirectory,std::function<void(bool,juce::String)> callback){
+ if(deck<0||deck>1){if(callback)callback(false,"Invalid deck selection.");return;}
+ imports.addJob(new M1StemExportJob(*this,deck,outputDirectory,std::move(callback)),true);
 }
 
 void HuntericeRecordsM1AudioProcessor::cancelSeparation() noexcept {
