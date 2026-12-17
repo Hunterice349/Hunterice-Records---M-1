@@ -63,6 +63,24 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  loopB.setToggleState(proc.isLoopEnabled(1),juce::dontSendNotification);
  loopA.onClick=[this]{proc.setLoopEnabled(0,loopA.getToggleState());};
  loopB.onClick=[this]{proc.setLoopEnabled(1,loopB.getToggleState());};
+ style(repeatDurationMode);style(stretchDurationMode);
+ repeatDurationMode.setClickingTogglesState(true);stretchDurationMode.setClickingTogglesState(true);
+ repeatDurationMode.setTooltip("Repeat the shorter source only when its duration is an exact integer fraction of the longer source.");
+ stretchDurationMode.setTooltip("Time-align the shorter source to the longer source while compensating pitch.");
+ addAndMakeVisible(repeatDurationMode);addAndMakeVisible(stretchDurationMode);
+ const bool stretchSelected=proc.getDurationAlignmentMode()==m1::DurationAlignmentMode::PitchPreservingStretch;
+ repeatDurationMode.setToggleState(!stretchSelected,juce::dontSendNotification);
+ stretchDurationMode.setToggleState(stretchSelected,juce::dontSendNotification);
+ repeatDurationMode.onClick=[this]{
+  proc.setDurationAlignmentMode(m1::DurationAlignmentMode::RepeatShort);
+  repeatDurationMode.setToggleState(true,juce::dontSendNotification);
+  stretchDurationMode.setToggleState(false,juce::dontSendNotification);
+ };
+ stretchDurationMode.onClick=[this]{
+  proc.setDurationAlignmentMode(m1::DurationAlignmentMode::PitchPreservingStretch);
+  repeatDurationMode.setToggleState(false,juce::dontSendNotification);
+  stretchDurationMode.setToggleState(true,juce::dontSendNotification);
+ };
  for(auto*l:std::array<juce::Label*,3>{&bpmA,&bpmB,&status}){
   l->setJustificationType(juce::Justification::centred);l->setColour(juce::Label::textColourId,juce::Colours::white);addAndMakeVisible(l);
  }
@@ -445,7 +463,7 @@ void HuntericeRecordsM1AudioProcessorEditor::resized(){
  b(dButtonA,185,525,72,64);b(bpmA,267,530,76,52);b(downA,350,528,42,58);b(upA,398,528,42,58);b(mkA,448,525,70,64);
  b(dButtonB,842,525,72,64);b(bpmB,924,530,76,52);b(downB,1007,528,42,58);b(upB,1055,528,42,58);b(mkB,1105,525,70,64);
  b(mixA,188,610,96,96);b(panA,392,610,96,96);b(mixB,837,610,96,96);b(panB,1043,610,96,96);
- b(du,602,526,142,142);b(status,470,732,440,20);
+ b(du,602,526,142,142);b(repeatDurationMode,526,680,150,28);b(stretchDurationMode,700,680,150,28);b(status,470,732,440,20);
  b(dPanel,430,155,516,420);b(stemPanel,438,170,520,420);
 
  // Scale typography and the D-rack's internal layout with the chassis too.
