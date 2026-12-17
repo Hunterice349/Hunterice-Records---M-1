@@ -45,6 +45,34 @@ inline double sanitizeScratchVelocity(double velocity, double sensitivity) noexc
     return juce::jlimit(-6.0, 6.0, velocity * sensitivity);
 }
 
+// Advance a scratch head using the deck's loop setting. Non-looping playback
+// clamps at the source edges; looping playback wraps in either direction.
+inline double advanceScratchPosition(double position,
+                                     double deltaSeconds,
+                                     double duration,
+                                     double sampleRate,
+                                     bool loop) noexcept
+{
+    if (!std::isfinite(position) || !std::isfinite(deltaSeconds) ||
+        !std::isfinite(duration) || !std::isfinite(sampleRate) ||
+        duration <= 0.0 || sampleRate <= 0.0)
+        return 0.0;
+
+    const double next = position + deltaSeconds;
+    if (!std::isfinite(next))
+        return 0.0;
+
+    if (loop) {
+        double wrapped = std::fmod(next, duration);
+        if (wrapped < 0.0)
+            wrapped += duration;
+        return wrapped;
+    }
+
+    const double lastValid = std::max(0.0, duration - 1.0 / sampleRate);
+    return juce::jlimit(0.0, lastValid, next);
+}
+
 // Restart a short linear fade-in after a source-position discontinuity.
 // The SmoothedValue must be configured with reset(sampleRate, fadeSeconds).
 inline void beginFadeIn(juce::SmoothedValue<float>& fade) noexcept

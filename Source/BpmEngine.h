@@ -1,9 +1,13 @@
 #pragma once
 #include <JuceHeader.h>
 namespace m1 {
-// Each deck's BPM target proposes a playback duration. With both decks loaded,
-// their proposals are combined into one common duration for exact A/B alignment.
-// The 0.25x..4x limits preserve the pitch shifter's supported operating range.
+// Both decks use targetBpmA as their single shared target tempo. With both
+// sources loaded, each source proposes its full-length duration at that tempo;
+// the proposals are averaged to obtain one common playback duration. The
+// playback-rate clamp (0.25x..4x) protects the supported pitch-shifter range.
+// No source samples are trimmed. When clips contain different beat counts,
+// equal effective BPM and equal full-length duration cannot both be guaranteed;
+// the common-duration calculation keeps both complete sources aligned in time.
 inline double alignedPlaybackRatio(int deck,
                                    double durationA, double targetBpmA, double detectedBpmA,
                                    double durationB, double targetBpmB, double detectedBpmB) noexcept {
@@ -13,29 +17,23 @@ inline double alignedPlaybackRatio(int deck,
     };
     const bool hasA = validDuration(durationA);
     const bool hasB = validDuration(durationB);
+    const double commonTarget = juce::jlimit(20.0, 400.0,
+        std::isfinite(targetBpmA) ? targetBpmA : 120.0);
     if (!hasA && !hasB) {
-        const double target = deck == 0 ? targetBpmA : targetBpmB;
         const double detected = deck == 0 ? detectedBpmA : detectedBpmB;
-        return safeRatio(target / juce::jmax(1.0, detected));
+        return safeRatio(commonTarget / juce::jmax(1.0, detected));
     }
-    const double targetA = juce::jmax(1.0, std::isfinite(targetBpmA) ? targetBpmA : 120.0);
-    const double targetB = juce::jmax(1.0, std::isfinite(targetBpmB) ? targetBpmB : 120.0);
     const double detectedA = juce::jmax(1.0, std::isfinite(detectedBpmA) ? detectedBpmA : 120.0);
     const double detectedB = juce::jmax(1.0, std::isfinite(detectedBpmB) ? detectedBpmB : 120.0);
     if (hasA && hasB) {
-        const double proposedA = durationA * detectedA / targetA;
-        const double proposedB = durationB * detectedB / targetB;
-        double commonDuration = 0.5 * (proposedA + proposedB);
-        const double minimumCommon = juce::jmax(durationA / 4.0, durationB / 4.0);
-        const double maximumCommon = juce::jmin(durationA * 4.0, durationB * 4.0);
-        if (minimumCommon <= maximumCommon)
-            commonDuration = juce::jlimit(minimumCommon, maximumCommon, commonDuration);
+        const double targetDurationA = durationA * detectedA / commonTarget;
+        const double targetDurationB = durationB * detectedB / commonTarget;
+        const double commonDuration = 0.5 * (targetDurationA + targetDurationB);
         return safeRatio((deck == 0 ? durationA : durationB) / commonDuration);
     }
     const double duration = hasA ? durationA : durationB;
-    const double target = hasA ? targetA : targetB;
     const double detected = hasA ? detectedA : detectedB;
-    return safeRatio(target / detected);
+    return safeRatio(commonTarget / detected);
 }
 
 struct BpmResult {

@@ -779,8 +779,9 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     }
     if(scratchingA && trackA){
         const double duration=static_cast<double>(trackA->audio.getNumSamples())/trackA->rate;
-        double next=scratchStartA+static_cast<double>(totalSamples)/rate*playbackA;
-        if(duration>0.0){next=std::fmod(next,duration);if(next<0.0)next+=duration;}
+        const double next=m1::scratch::advanceScratchPosition(
+            scratchStartA,static_cast<double>(totalSamples)/rate*playbackA,
+            duration,trackA->rate,loopA.load(std::memory_order_relaxed));
         // Publish the rendered head only if the UI has not moved it since the
         // block snapshot. A failed compare/exchange deliberately preserves the
         // newer position supplied by the user's drag.
@@ -789,8 +790,9 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     }
     if(scratchingB && trackB){
         const double duration=static_cast<double>(trackB->audio.getNumSamples())/trackB->rate;
-        double next=scratchStartB+static_cast<double>(totalSamples)/rate*playbackB;
-        if(duration>0.0){next=std::fmod(next,duration);if(next<0.0)next+=duration;}
+        const double next=m1::scratch::advanceScratchPosition(
+            scratchStartB,static_cast<double>(totalSamples)/rate*playbackB,
+            duration,trackB->rate,loopB.load(std::memory_order_relaxed));
         double expected=scratchStartB;
         scratchPositionB.compare_exchange_strong(expected,next,std::memory_order_relaxed);
     }
@@ -949,7 +951,10 @@ void HuntericeRecordsM1AudioProcessor::setBpm(int i,double v){
        +(deck==0?seekA:seekB).load(std::memory_order_relaxed));
  };
  const double positionA=currentPosition(0),positionB=currentPosition(1);
- (i==0?bpmA:bpmB).store(juce::jlimit(20.0,400.0,v),std::memory_order_relaxed);
+ // BPM is a single shared tempo control for Deck A and Deck B.
+ const double commonTempo=juce::jlimit(20.0,400.0,v);
+ bpmA.store(commonTempo,std::memory_order_relaxed);
+ bpmB.store(commonTempo,std::memory_order_relaxed);
  seekA.store(m1::scratch::seekOffsetForPosition(positionA,anchorTime,getPlaybackRatio(0)),std::memory_order_relaxed);
  seekB.store(m1::scratch::seekOffsetForPosition(positionB,anchorTime,getPlaybackRatio(1)),std::memory_order_relaxed);
 }
@@ -966,8 +971,9 @@ double HuntericeRecordsM1AudioProcessor::getPlaybackRatio(int i)const noexcept{
   ?static_cast<double>(trackA->audio.getNumSamples())/trackA->rate:0.0;
  const double durationB=trackB&&trackB->rate>0.0
   ?static_cast<double>(trackB->audio.getNumSamples())/trackB->rate:0.0;
- return m1::alignedPlaybackRatio(i,durationA,getBpm(0),getDetectedBpm(0),
-                                  durationB,getBpm(1),getDetectedBpm(1));
+ const double commonTempo=getBpm(0);
+ return m1::alignedPlaybackRatio(i,durationA,commonTempo,getDetectedBpm(0),
+                                  durationB,commonTempo,getDetectedBpm(1));
 }
 void HuntericeRecordsM1AudioProcessor::setLoopEnabled(int i,bool enabled) noexcept{if(i==0)loopA.store(enabled,std::memory_order_release);else if(i==1)loopB.store(enabled,std::memory_order_release);}
 bool HuntericeRecordsM1AudioProcessor::isLoopEnabled(int i)const noexcept{return i==0?loopA.load(std::memory_order_acquire):(i==1?loopB.load(std::memory_order_acquire):false);}
