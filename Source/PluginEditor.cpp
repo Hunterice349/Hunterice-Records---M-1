@@ -300,7 +300,15 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDrag(const juce::MouseEv
 }
 void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseUp(const juce::MouseEvent& e){
  juce::Slider::mouseUp(e);
- if(scratchGesture)scratchGesture(2,scratchLastDelta,0.0);
+ if(!scratchGesture)return;
+ // Commit release coordinates even if the host omitted a final drag event.
+ const double finalDelta=-(static_cast<double>(e.position.y)-scratchStartY)*0.01;
+ if(std::abs(finalDelta-scratchLastDelta)>1.0e-9){
+  scratchGesture(1,finalDelta,0.0);
+  scratchLastDelta=finalDelta;
+ }
+ scratchGesture(2,scratchLastDelta,0.0);
+}
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
@@ -396,8 +404,18 @@ void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseDrag(const juce::MouseEv
  proc.updateScratch(index,target,velocity);
  lastScrubSeconds=target;lastScrubTimeMs=now;repaint();
 }
-void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseUp(const juce::MouseEvent&){
- if(scrubbing){proc.endScratch(index);scrubbing=false;repaint();}
+void HuntericeRecordsM1AudioProcessorEditor::Wave::mouseUp(const juce::MouseEvent& e){
+ if(scrubbing){
+  // Commit the release coordinate even if the host skipped a final drag event.
+  auto t=proc.getTrack(index);
+  if(t&&getWidth()>0){
+   const double duration=static_cast<double>(t->audio.getNumSamples())/t->rate;
+   const double target=juce::jlimit(0.0,juce::jmax(0.0,duration-1.0/t->rate),
+                                    e.position.x/getWidth()*duration);
+   proc.updateScratch(index,target,0.0);
+  }
+  proc.endScratch(index);scrubbing=false;repaint();
+ }
 }
 bool HuntericeRecordsM1AudioProcessorEditor::Wave::isInterestedInFileDrag(const juce::StringArray&files){
  for(const auto&path:files){const juce::File f(path);if(f.existsAsFile()&&f.hasFileExtension("wav;mp3;flac;aif;aiff;ogg;m4a"))return true;}
