@@ -119,9 +119,12 @@ stem. Therefore, summing the four exported files is not guaranteed to be bit-ide
 the live D Rack result, which processes the combined deck signal. The live playback path
 is not modified by offline export.
 
-Once export completes, use **Drag Drums**, **Drag Bass**, **Drag Other**, or **Drag Vocals**
-in the Stem Mixer to start an external file drag into a compatible DAW. This is a standard
-file drag operation; automatic track placement and acceptance depend on the receiving DAW.
+Once export completes, use the matching **Drag ...** button in the Stem Mixer to start
+an external file drag into a compatible DAW. In FL Studio, drop a WAV onto the Channel Rack
+to create a Sampler channel, or onto the Playlist to create an audio clip. The plug-in does
+not force either destination; the user chooses the drop target. Advanced Guitar/Piano buttons
+drag the original separated WAVs, while the four common buttons drag the processed exports
+after **Export Processed Stems** completes.
 
 The exporter writes 24-bit stereo WAV files at the stem sample rate. The output duration is
 derived from the deck's current playback ratio. Export is performed on a worker thread and
