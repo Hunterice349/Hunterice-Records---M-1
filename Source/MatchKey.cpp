@@ -153,65 +153,69 @@ int findBestMatchShift(const KeyResult& source,const KeyResult& target) noexcept
 }
 
 void PitchShifter::prepare(double sr, int) {
-    // Restore the original immediate Match Key pitch response.
+    // Match Key uses the established 20 ms ratio smoothing to avoid
+    // discontinuities when the requested interval changes.
     sampleRate=std::isfinite(sr)
         ? juce::jlimit(8000.0,192000.0,sr)
         : 48000.0;
+    smoothingCoefficient=std::exp(-1.0f/static_cast<float>(0.020*sampleRate));
     reset();
-    setSemitones(0.0f);
 }
 
 void PitchShifter::reset() noexcept {
     for(auto& channel:delay) channel.fill(0.0f);
     writePosition={{0,0}};
     phase={{0.0f,0.0f}};
+    ratio=1.0f;
+    targetRatio=1.0f;
 }
 
 void PitchShifter::setSemitones(float semitones) noexcept {
-    // Apply the original pitch ratio immediately; invalid controls fall back
-    // to unity rather than allowing NaN/Inf into the delay-head calculation.
-    const float safe=std::isfinite(semitones)
-        ? juce::jlimit(-24.0f,24.0f,semitones) : 0.0f;
-    ratio=std::pow(2.0f,safe/12.0f);
-    const float safeDelay=juce::jmin(static_cast<float>(sampleRate*0.075),
-                                    static_cast<float>(ringSize-4));
-    phaseStep=juce::jlimit(0.0f,0.02f,
-        std::abs(1.0f-ratio)/juce::jmax(2.0f,safeDelay));
+    if(!std::isfinite(semitones)) {
+        targetRatio=1.0f;
+        return;
+    }
+    const float safe=juce::jlimit(-24.0f,24.0f,semitones);
+    targetRatio=std::pow(2.0f,safe/12.0f);
 }
 
 void PitchShifter::process(juce::AudioBuffer<float>& buffer, int numSamples) noexcept {
     const int channels=std::min(2,buffer.getNumChannels());
     const int samplesToProcess=numSamples<0?buffer.getNumSamples():juce::jlimit(0,buffer.getNumSamples(),numSamples);
     if(channels<1 || samplesToProcess<1) return;
+
     const float delayLength=static_cast<float>(sampleRate*0.075);
     const float safeDelay=juce::jmin(delayLength,static_cast<float>(ringSize-4));
+    const float smoothing=1.0f-smoothingCoefficient;
 
-    if(std::abs(ratio-1.0f)<1.0e-5f) {
-        // Keep the delay history warm at unity so engaging Match Key starts
-        // with recent audio rather than stale silence.
-        for(int c=0;c<channels;++c) {
-            auto* samples=buffer.getWritePointer(c);
-            auto& ring=delay[static_cast<size_t>(c)];
-            int& write=writePosition[static_cast<size_t>(c)];
-            for(int i=0;i<samplesToProcess;++i) {
-                const float input=samples[i];
-                ring[static_cast<size_t>(write)]=std::isfinite(input)?input:0.0f;
-                if(!std::isfinite(input)) samples[i]=0.0f;
+    for(int i=0;i<samplesToProcess;++i) {
+        ratio+=(targetRatio-ratio)*smoothing;
+        const float phaseStep=juce::jlimit(
+            0.0f,0.02f,std::abs(1.0f-ratio)/juce::jmax(2.0f,safeDelay));
+
+        if(std::abs(ratio-1.0f)<1.0e-5f) {
+            for(int channel=0;channel<channels;++channel) {
+                const float input=buffer.getSample(channel,i);
+                const float safeInput=std::isfinite(input)?input:0.0f;
+                auto& ring=delay[static_cast<size_t>(channel)];
+                int& write=writePosition[static_cast<size_t>(channel)];
+                ring[static_cast<size_t>(write)]=safeInput;
+                if(!std::isfinite(input))
+                    buffer.setSample(channel,i,0.0f);
                 write=(write+1)&(ringSize-1);
             }
+            continue;
         }
-        return;
-    }
 
-    const float direction=ratio>1.0f?-1.0f:1.0f;
-    for(int c=0;c<channels;++c) {
-        auto* samples=buffer.getWritePointer(c);
-        auto& ring=delay[static_cast<size_t>(c)];
-        int& write=writePosition[static_cast<size_t>(c)];
-        float& p=phase[static_cast<size_t>(c)];
-        for(int i=0;i<samplesToProcess;++i) {
+        const float direction=ratio>1.0f?-1.0f:1.0f;
+        for(int channel=0;channel<channels;++channel) {
+            auto* samples=buffer.getWritePointer(channel);
+            auto& ring=delay[static_cast<size_t>(channel)];
+            int& write=writePosition[static_cast<size_t>(channel)];
+            float& p=phase[static_cast<size_t>(channel)];
             const float input=samples[i];
             ring[static_cast<size_t>(write)]=std::isfinite(input)?input:0.0f;
+
             const float p1=p;
             float p2=p+0.5f;
             if(p2>=1.0f) p2-=1.0f;
@@ -231,7 +235,8 @@ void PitchShifter::process(juce::AudioBuffer<float>& buffer, int numSamples) noe
             const float w1=0.5f-0.5f*std::cos(juce::MathConstants<float>::twoPi*p1);
             const float w2=0.5f-0.5f*std::cos(juce::MathConstants<float>::twoPi*p2);
             const float weightSum=juce::jmax(1.0e-5f,w1+w2);
-            samples[i]=std::isfinite(input)?(read(d1)*w1+read(d2)*w2)/weightSum:0.0f;
+            samples[i]=(read(d1)*w1+read(d2)*w2)/weightSum;
+
             p+=phaseStep;
             if(p>=1.0f) p-=1.0f;
             write=(write+1)&(ringSize-1);
