@@ -1,28 +1,58 @@
-# M-1 offline DU backend
+# M-1 offline DU (four-stem separation)
 
-This folder contains the first real separation backend for M-1. It uses the
-four-stem **htdemucs** source-separation model and produces separate drums,
-bass, vocals and accompaniment ("other") WAV files.
+M-1 integrates an offline four-stem separation workflow based on Demucs
+`htdemucs`. It produces four aligned PCM WAV files:
 
-## Offline guarantee
+- `drums.wav`
+- `bass.wav`
+- `other.wav` (accompaniment)
+- `vocals.wav`
 
-The helper does not download weights. It checks for the local checkpoint
-`955717e8-8726e21a.th` before starting and sets offline environment flags.
-If the model or the Python package is missing, it stops with an explicit error
-and leaves the source audio untouched.
+A `manifest.json` is written alongside the stems.
 
-## Prerequisites
+## Runtime requirements
 
-- Python 3.10–3.12 in a dedicated environment.
-- Demucs and its PyTorch dependencies installed in that environment.
-- The official htdemucs checkpoint already present in a local model directory.
-- A PCM WAV input (M-1 will export its decoded deck audio to WAV before invoking
-  this helper in the subsequent UI integration stage).
+DU runs locally on the user's computer. The VST3 embeds the helper script,
+but **does not bundle Python, PyTorch, Demucs, or the model weights**.
 
-The model is deliberately not copied into the VST3 binary. It is large and has
-its own licensing, storage and versioning requirements.
+Required:
 
-## Run
+- Python 3.10–3.12.
+- The `torch`, `torchaudio`, and `demucs` packages installed in that same
+  Python environment.
+- The official `htdemucs` checkpoint
+  `955717e8-8726e21a.th` in a local model directory.
+- Enough free disk space for temporary source audio and four output WAV files.
+
+In M-1, use the DU menu to select the local model folder and an output folder.
+The model folder must directly contain `955717e8-8726e21a.th`. If Python is
+not discoverable through PATH, set the `M1_PYTHON` environment variable to
+the Python executable. M-1 never downloads packages or model weights, and
+the helper sets offline environment flags before starting Demucs.
+
+## Plug-in workflow
+
+1. Load a source track into Deck A or Deck B.
+2. Choose the local htdemucs model folder and the stems output folder from
+   the DU menu.
+3. Choose **Separate Deck A** or **Separate Deck B**.
+4. M-1 exports the loaded deck to a temporary PCM WAV, runs Demucs on the CPU
+   in a background worker, validates the four outputs, then imports the stem
+   set into that deck.
+5. Open the corresponding **Stem Mixer** to adjust each stem's gain, Mute,
+   and Solo controls. The controls are stored as plug-in parameters.
+6. Use **Cancel running DU separation** in the DU menu to request cancellation.
+   The helper watches the cancellation marker and terminates the Demucs process
+   tree before the temporary working directory is removed.
+
+The editor remains responsive during separation. A completed result is saved
+under a new subfolder named after the source file. Existing result folders are
+never overwritten. The four stems must have matching formats and lengths and
+must match the source timeline within 100 ms before M-1 loads them.
+
+## Offline command-line use
+
+The embedded helper is also available as `tools/du/m1_du.py`:
 
 ```bash
 python tools/du/m1_du.py \
@@ -31,18 +61,27 @@ python tools/du/m1_du.py \
   --model-dir "/path/to/local/demucs-models"
 ```
 
-Successful output is published atomically in a new `<output>/<input-name>/` folder:
-- `drums.wav`
-- `bass.wav`
-- `other.wav`
-- `vocals.wav`
-- `manifest.json`
+The output folder must not already contain a result folder with the same input
+name. Results are staged privately and published as one directory only after
+all four stems pass validation. A failed or cancelled run does not overwrite
+previous results or modify the source WAV.
 
-All four files are checked before publication. Existing result folders are never
-overwritten. A failed run leaves the source WAV and any previous result folder
-untouched. The current M-1 work branch embeds this helper in the VST3 and connects
-the DU button to a background worker. In the plug-in, choose a local model
-folder, choose an output folder, then select Deck A or Deck B from the DU menu.
-The editor remains open while processing. The first integration reports the
-result folder in the status display; individual stem audition, per-stem gain,
-cancellation and in-screen stem management are still follow-up work.
+## Resource and session limits
+
+- M-1 currently loads at most 300 seconds (5 minutes) from a source file.
+- Stem playback uses four stereo floating-point buffers. Import is rejected
+  when their estimated combined audio-buffer memory exceeds 384 MiB.
+- The plug-in state stores the source and stem-folder paths and restores the
+  stem set when the session is reopened. Keep the output folder in place; if it
+  is moved or deleted, M-1 cannot restore those external stem files.
+- If the model, Python environment, or required packages are unavailable,
+  DU reports an actionable error and leaves the original deck audio intact.
+
+## Validation
+
+The CI workflow compiles the helper and runs the deterministic unit tests in
+`tools/du/test_m1_du.py` on Windows and Linux. These tests cover input/model
+validation, output publication, duration/format checks, preservation of
+existing results, and cancellation signaling. CI does not contain the large
+official model checkpoint and therefore does not replace a real local
+Demucs smoke test on a user's machine.
