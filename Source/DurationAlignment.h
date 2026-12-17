@@ -55,6 +55,26 @@ inline DurationAlignment calculateDurationAlignment(double durationA,
     return result;
 }
 
+
+ // Keep the audio renderer and transport display on exactly the same deck
+ // selection rule. Only the shorter deck repeats; the longer deck defines
+ // the shared end time. Invalid/equal durations never enable auto-repeat.
+ inline bool isShorterDeck(double durationA, double durationB, int deck) noexcept {
+     if (!std::isfinite(durationA) || !std::isfinite(durationB) ||
+         durationA <= 0.0 || durationB <= 0.0 || deck < 0 || deck > 1 ||
+         durationA == durationB)
+         return false;
+     return deck == 0 ? durationA < durationB : durationB < durationA;
+ }
+
+ inline bool shouldRepeatDeck(double durationA, double durationB, int deck) noexcept {
+     if (!isShorterDeck(durationA, durationB, deck))
+         return false;
+     const auto alignment = calculateDurationAlignment(
+         durationA, durationB, DurationAlignmentMode::RepeatShort);
+     return alignment.valid && alignment.repeatCount > 1;
+ }
+
 // Apply stretch only when the final rate remains inside the renderer's
 // supported range. Returning the base rate on failure keeps audio and playhead
 // timing consistent rather than letting the renderer clamp one but not the other.
