@@ -154,8 +154,12 @@ void testDurationAlignmentModes() {
 
     const auto nonInteger = m1::calculateDurationAlignment(
         25.0, 60.0, m1::DurationAlignmentMode::RepeatShort);
-    check(!nonInteger.valid,
-          "Repeat mode rejects non-integer duration ratios instead of cutting phrases");
+    check(nonInteger.valid && nonInteger.repeatCount == 3,
+          "Repeat mode loops a shorter source across a non-integer shared timeline");
+    const auto nonIntegerReverse = m1::calculateDurationAlignment(
+        60.0, 25.0, m1::DurationAlignmentMode::RepeatShort);
+    check(nonIntegerReverse.valid && nonIntegerReverse.repeatCount == 3,
+          "Repeat mode aligns a non-integer duration ratio when Deck B is shorter");
 
     const auto tooWideStretch = m1::calculateDurationAlignment(
         10.0, 50.0, m1::DurationAlignmentMode::PitchPreservingStretch);
