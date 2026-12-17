@@ -2,6 +2,7 @@
 #include "DurationAlignment.h"
 #include "MatchKey.h"
 #include "ScratchPlayback.h"
+#include "signalsmith-stretch/signalsmith-stretch.h"
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -471,6 +472,71 @@ void testPitchShifterFrequencyAccuracy() {
     }
 }
 
+
+void testSignalsmithQualityPitchEngine() {
+    constexpr int blockSize = 512;
+    constexpr int totalSamples = static_cast<int>(sr * 4.0);
+    const std::array<float, 3> shifts{{7.0f, -7.0f, -14.6f}};
+    for (const float semitones : shifts) {
+        signalsmith::stretch::SignalsmithStretch<float> shifter(0x4d31);
+        shifter.presetCheaper(2, static_cast<float>(sr), true);
+        shifter.setTransposeSemitones(semitones);
+
+        std::array<std::vector<float>, 2> input{
+            std::vector<float>(blockSize), std::vector<float>(blockSize)};
+        std::array<std::vector<float>, 2> output{
+            std::vector<float>(blockSize), std::vector<float>(blockSize)};
+        std::array<const float*, 2> inputPointers{};
+        std::array<float*, 2> outputPointers{};
+        juce::AudioBuffer<float> rendered(2, totalSamples);
+
+        for (int start = 0; start < totalSamples; start += blockSize) {
+            const int count = juce::jmin(blockSize, totalSamples - start);
+            for (int i = 0; i < count; ++i) {
+                const float sample = 0.3f * std::sin(
+                    juce::MathConstants<float>::twoPi * 440.0f *
+                    static_cast<float>(start + i) / static_cast<float>(sr));
+                input[0][static_cast<size_t>(i)] = sample;
+                input[1][static_cast<size_t>(i)] = -sample;
+            }
+            inputPointers = {{input[0].data(), input[1].data()}};
+            outputPointers = {{output[0].data(), output[1].data()}};
+            shifter.process(inputPointers, count, outputPointers, count);
+            for (int i = 0; i < count; ++i) {
+                rendered.setSample(0, start + i, output[0][static_cast<size_t>(i)]);
+                rendered.setSample(1, start + i, output[1][static_cast<size_t>(i)]);
+            }
+        }
+
+        bool finite = true;
+        float peak = 0.0f;
+        float stereoError = 0.0f;
+        for (int i = 0; i < totalSamples; ++i) {
+            const float left = rendered.getSample(0, i);
+            const float right = rendered.getSample(1, i);
+            finite = finite && std::isfinite(left) && std::isfinite(right);
+            peak = juce::jmax(peak, std::abs(left), std::abs(right));
+            stereoError = juce::jmax(stereoError, std::abs(left + right));
+        }
+        check(finite, "Signalsmith output remains finite at " +
+                      std::to_string(static_cast<int>(semitones * 10.0f) / 10) + " semitones");
+        check(peak < 2.0f, "Signalsmith output remains bounded at extreme pitch compensation");
+        check(stereoError < 1.0e-5f,
+              "Signalsmith preserves stereo anti-phase coherence");
+
+        const int analysisStart = static_cast<int>(sr * 1.0);
+        const int analysisEnd = static_cast<int>(sr * 3.5);
+        const double expected = 440.0 * std::pow(2.0, static_cast<double>(semitones) / 12.0);
+        const double measured = estimatePositiveCrossingFrequency(
+            rendered, 0, analysisStart, analysisEnd);
+        std::cout << "INFO: Signalsmith shift=" << semitones
+                  << " expected=" << expected << "Hz measured=" << measured << "Hz\n";
+        check(measured > 0.0 && std::abs(measured - expected) <= expected * 0.04,
+              "Signalsmith pitch accuracy at " +
+              std::to_string(static_cast<int>(semitones * 10.0f) / 10) + " semitones");
+    }
+}
+
 void testPitchShifterStereoImageCoherence() {
     constexpr int blockSize = 512;
     constexpr int totalSamples = static_cast<int>(sr * 2.0);
@@ -781,6 +847,7 @@ int main() {
     testPitchShifterRejectsNonFiniteControls();
     testPitchShifterScratchTransition();
     testPitchShifterFrequencyAccuracy();
+    testSignalsmithQualityPitchEngine();
     testPitchShifterStereoImageCoherence();
     testPitchShifterTransitionClickSafety();
     testPitchShifterNonFiniteInputAndBlockStress();
