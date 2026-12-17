@@ -88,6 +88,29 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
  juce::Slider*sl[]={&color,&scratch,&mixA,&panA,&mixB,&panB};
  for(int i=0;i<6;++i)attach[i]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.parameters,ids[i],*sl[i]);
 
+ // The Scratch dial is a jog control, not merely a stored sensitivity value.
+ // One full dial sweep moves the playback head by five seconds; the actual
+ // playback velocity follows the speed of the user's hand movement.
+ scratch.setGestureCallbacks(
+  [this]{
+   for(int deck=0;deck<2;++deck)
+    if(proc.getTrack(deck))proc.beginScratch(deck,proc.position(deck));
+  },
+  [this](double delta,double elapsed){
+   constexpr double travelSecondsPerFullSweep=5.0;
+   const double movement=delta*travelSecondsPerFullSweep;
+   const double velocity=movement/juce::jmax(0.001,elapsed);
+   for(int deck=0;deck<2;++deck){
+    if(!proc.getTrack(deck))continue;
+    const double target=proc.position(deck)+movement;
+    proc.updateScratch(deck,target,velocity);
+   }
+  },
+  [this]{
+   for(int deck=0;deck<2;++deck)
+    if(proc.getTrack(deck))proc.endScratch(deck);
+  });
+
  addAndMakeVisible(dPanel);dPanel.setVisible(false);dPanel.setAlwaysOnTop(true);
  addAndMakeVisible(stemPanel);stemPanel.setVisible(false);stemPanel.setAlwaysOnTop(true);
  stemTitle.setText("DU STEM MIXER",juce::dontSendNotification);
@@ -238,6 +261,34 @@ void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDoubleClick(const juce::
  valueEditor.setText(juce::String(getValue(),3),juce::dontSendNotification);
  valueEditor.setBounds(getLocalBounds().withSizeKeepingCentre(76,24));
  valueEditor.setVisible(true);valueEditor.toFront(true);valueEditor.showEditor();
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseDown(const juce::MouseEvent& e){
+ juce::Slider::mouseDown(e);
+ gestureActive=true;
+ previousGestureValue=getValue();
+ lastGestureTimeMs=juce::Time::getMillisecondCounterHiRes();
+ if(onGestureStart)onGestureStart();
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::Dial::valueChanged(){
+ juce::Slider::valueChanged();
+ if(!gestureActive||!onGestureMove)return;
+ const double now=juce::Time::getMillisecondCounterHiRes();
+ const double elapsed=juce::jmax(0.001,(now-lastGestureTimeMs)/1000.0);
+ const double current=getValue();
+ const double delta=current-previousGestureValue;
+ if(std::abs(delta)>1.0e-7)onGestureMove(delta,elapsed);
+ previousGestureValue=current;
+ lastGestureTimeMs=now;
+}
+
+void HuntericeRecordsM1AudioProcessorEditor::Dial::mouseUp(const juce::MouseEvent& e){
+ juce::Slider::mouseUp(e);
+ if(gestureActive){
+  gestureActive=false;
+  if(onGestureEnd)onGestureEnd();
+ }
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::Wave::paint(juce::Graphics&g){
