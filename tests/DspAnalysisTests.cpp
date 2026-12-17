@@ -566,6 +566,24 @@ void testScratchCubicInterpolation() {
     check(stable, "Cubic scratch interpolation preserves DC without modulation");
 }
 
+void testScratchAdvanceBoundaries() {
+    constexpr double duration = 2.0;
+    constexpr double sampleRate = 48000.0;
+    const double lastValid = duration - 1.0 / sampleRate;
+
+    check(std::abs(m1::scratch::advanceScratchPosition(1.9, 0.2, duration, sampleRate, true) - 0.1) < 1.0e-9,
+          "Scratch forward movement wraps when looping is enabled");
+    check(std::abs(m1::scratch::advanceScratchPosition(0.1, -0.2, duration, sampleRate, true) - 1.9) < 1.0e-9,
+          "Scratch reverse movement wraps when looping is enabled");
+    check(m1::scratch::advanceScratchPosition(1.9, 0.2, duration, sampleRate, false) == lastValid,
+          "Scratch forward movement stops at the end when looping is disabled");
+    check(m1::scratch::advanceScratchPosition(0.1, -0.2, duration, sampleRate, false) == 0.0,
+          "Scratch reverse movement stops at the start when looping is disabled");
+    check(m1::scratch::advanceScratchPosition(
+              0.5, std::numeric_limits<double>::quiet_NaN(), duration, sampleRate, true) == 0.0,
+          "Scratch head advancement rejects non-finite movement");
+}
+
 void testBpmBoundaries() {
     const std::vector<double> boundaryTempos{62.0, 65.0, 100.0, 175.0};
     for (double expected : boundaryTempos) {
@@ -637,6 +655,7 @@ int main() {
     testScratchInputSanitization();
     testScratchReversePlayback();
     testScratchCubicInterpolation();
+    testScratchAdvanceBoundaries();
     testPitchShifterRejectsNonFiniteControls();
     testPitchShifterScratchTransition();
     testPitchShifterFrequencyAccuracy();
