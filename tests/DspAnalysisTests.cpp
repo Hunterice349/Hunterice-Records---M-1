@@ -161,6 +161,19 @@ void testDurationAlignmentModes() {
     check(nonIntegerReverse.valid && nonIntegerReverse.repeatCount == 3,
           "Repeat mode aligns a non-integer duration ratio when Deck B is shorter");
 
+    check(m1::shouldRepeatDeck(25.0, 60.0, 0) &&
+          !m1::shouldRepeatDeck(25.0, 60.0, 1),
+          "Only Deck A repeats when Deck A is shorter");
+    check(!m1::shouldRepeatDeck(60.0, 25.0, 0) &&
+          m1::shouldRepeatDeck(60.0, 25.0, 1),
+          "Only Deck B repeats when Deck B is shorter");
+    check(!m1::shouldRepeatDeck(60.0, 60.0, 0) &&
+          !m1::shouldRepeatDeck(60.0, 60.0, 1),
+          "Equal-duration decks do not enter auto-repeat");
+    check(!m1::shouldRepeatDeck(0.0, 60.0, 0) &&
+          !m1::shouldRepeatDeck(std::numeric_limits<double>::quiet_NaN(), 60.0, 0),
+          "Invalid durations never enable auto-repeat");
+
     const auto tooWideStretch = m1::calculateDurationAlignment(
         10.0, 50.0, m1::DurationAlignmentMode::PitchPreservingStretch);
     check(!tooWideStretch.valid,
