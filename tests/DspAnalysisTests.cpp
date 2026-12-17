@@ -536,6 +536,36 @@ void testScratchReversePlayback() {
           "Scratch rejects non-finite sample positions");
 }
 
+void testScratchCubicInterpolation() {
+    juce::AudioBuffer<float> ramp(1, 8);
+    for (int i = 0; i < ramp.getNumSamples(); ++i)
+        ramp.setSample(0, i, static_cast<float>(i) * 0.25f);
+
+    check(std::abs(m1::scratch::readCubicSample(ramp, 0, 3.25, false) - 0.8125f) < 1.0e-5f,
+          "Scratch cubic interpolation preserves a linear waveform between samples");
+    check(std::abs(m1::scratch::readCubicSample(ramp, 0, 4.0, false) - 1.0f) < 1.0e-6f,
+          "Scratch cubic interpolation returns exact source samples");
+    check(m1::scratch::readCubicSample(ramp, 0, -0.25, false) == 0.0f,
+          "Non-looping scratch cubic reads remain silent before the source");
+    check(std::abs(m1::scratch::readCubicSample(ramp, 0, -0.5, true) -
+                   m1::scratch::readCubicSample(ramp, 0, 7.5, true)) < 1.0e-6f,
+          "Cubic scratch interpolation wraps consistently in reverse");
+    check(std::abs(m1::scratch::readCubicSample(ramp, 0, 7.5, true)) <= 1.75f,
+          "Cubic scratch interpolation remains bounded at the loop seam");
+    check(m1::scratch::readCubicSample(ramp, 0,
+              std::numeric_limits<double>::quiet_NaN(), true) == 0.0f,
+          "Cubic scratch interpolation rejects non-finite positions");
+
+    juce::AudioBuffer<float> constant(1, 16);
+    constant.clear();
+    for (int i = 0; i < constant.getNumSamples(); ++i)
+        constant.setSample(0, i, 0.375f);
+    bool stable = true;
+    for (double position = 0.0; position < 16.0; position += 0.125)
+        stable = stable && std::abs(m1::scratch::readCubicSample(constant, 0, position, true) - 0.375f) < 1.0e-6f;
+    check(stable, "Cubic scratch interpolation preserves DC without modulation");
+}
+
 void testBpmBoundaries() {
     const std::vector<double> boundaryTempos{62.0, 65.0, 100.0, 175.0};
     for (double expected : boundaryTempos) {
@@ -606,6 +636,7 @@ int main() {
     testDeckTransitionFadeIn();
     testScratchInputSanitization();
     testScratchReversePlayback();
+    testScratchCubicInterpolation();
     testPitchShifterRejectsNonFiniteControls();
     testPitchShifterScratchTransition();
     testPitchShifterFrequencyAccuracy();
