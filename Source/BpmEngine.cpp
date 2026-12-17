@@ -8,7 +8,7 @@ BpmResult detectBpm(const juce::AudioBuffer<float>& audio, double sampleRate) {
     if (audio.getNumSamples() < 2 || audio.getNumChannels() < 1 ||
         !std::isfinite(sampleRate) || sampleRate < 8000.0) return result;
     constexpr int hop=512, window=1024;
-    constexpr double minBpm=60.0, maxBpm=200.0;
+    constexpr double minBpm=30.0, maxBpm=240.0;
     const int frames=audio.getNumSamples()/hop;
     if(frames<8) return result;
     std::vector<float> envelope(static_cast<size_t>(frames),0.0f);
@@ -49,12 +49,33 @@ BpmResult detectBpm(const juce::AudioBuffer<float>& audio, double sampleRate) {
         }
         scores[static_cast<size_t>(lag)]=sum/std::sqrt(std::max(1.0e-18,normA*normB));
     }
-    int bestLag=0; double bestScore=-1.0;
-    for(int lag=minLag;lag<=maxLag;++lag) {
-        double score=scores[static_cast<size_t>(lag)];
-        if(lag*2<=maxLag) score=std::max(score,scores[static_cast<size_t>(lag*2)]*0.96);
-        if(lag/2>=minLag) score=std::max(score,scores[static_cast<size_t>(lag/2)]*0.94);
-        if(score>bestScore) { bestScore=score; bestLag=lag; }
+    // Autocorrelation can have a stronger peak at a bar/subharmonic period
+    // than at the actual beat (for example, 90 BPM reported as 45 BPM).
+    // Find the strongest local peak, then select the fastest credible local
+    // peak within 70% of it. This avoids blindly doubling slow estimates and
+    // rejects weak subdivisions that are not supported by the onset pattern.
+    double strongestPeak = 0.0;
+    for (int lag=minLag; lag<=maxLag; ++lag) {
+        const double left = lag > minLag ? scores[static_cast<size_t>(lag-1)] : -1.0;
+        const double right = lag < maxLag ? scores[static_cast<size_t>(lag+1)] : -1.0;
+        if (scores[static_cast<size_t>(lag)] >= left &&
+            scores[static_cast<size_t>(lag)] >= right)
+            strongestPeak = std::max(strongestPeak, scores[static_cast<size_t>(lag)]);
+    }
+    const double crediblePeak = std::max(0.015, strongestPeak * 0.70);
+    int bestLag=0;
+    double bestScore=-1.0;
+    // Smaller lag means a faster tempo. The first credible peak favors the
+    // beat pulse over a stronger every-other-beat accent.
+    for (int lag=minLag; lag<=maxLag; ++lag) {
+        const double score = scores[static_cast<size_t>(lag)];
+        const double left = lag > minLag ? scores[static_cast<size_t>(lag-1)] : -1.0;
+        const double right = lag < maxLag ? scores[static_cast<size_t>(lag+1)] : -1.0;
+        if (score >= left && score >= right && score >= crediblePeak) {
+            bestLag=lag;
+            bestScore=score;
+            break;
+        }
     }
     if(bestLag==0 || bestScore<0.015) return result;
     double refinedLag=static_cast<double>(bestLag);

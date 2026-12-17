@@ -1,4 +1,5 @@
 #include "BpmEngine.h"
+#include "DurationAlignment.h"
 #include "MatchKey.h"
 #include "ScratchPlayback.h"
 #include <cmath>
@@ -87,13 +88,43 @@ void testSharedDurationAlignment() {
                                                       90.0, 150.0, 120.0);
     check(std::abs(changedA - 1.25) < 1.0e-9 && std::abs(changedB - 1.25) < 1.0e-9,
           "Changing the common target changes both real playback speeds equally");
-    check(60.0 / changedA < 90.0 / changedB,
-          "A shorter source is played fully and ends before the longer source");
 
     const double singleDeck = m1::alignedPlaybackRatio(0, 60.0, 180.0, 120.0,
                                                         0.0, 180.0, 120.0);
     check(std::abs(singleDeck - 1.5) < 1.0e-9,
           "Single-deck playback follows the selected target BPM");
+
+    // Exercise the complete tempo-then-duration calculation, not just the
+    // duration helper in isolation. Both decks must occupy one shared timeline.
+    const double sourceA = 60.0, sourceB = 90.0;
+    const double baseA = m1::alignedPlaybackRatio(0, sourceA, 150.0, 120.0,
+                                                   sourceB, 150.0, 120.0);
+    const double baseB = m1::alignedPlaybackRatio(1, sourceA, 150.0, 120.0,
+                                                   sourceB, 150.0, 120.0);
+    const double durationA = sourceA / baseA;
+    const double durationB = sourceB / baseB;
+    const auto stretchAB = m1::calculateDurationAlignment(
+        durationA, durationB, m1::DurationAlignmentMode::PitchPreservingStretch);
+    const double finalA = baseA * (durationA < durationB ? stretchAB.playbackScale : 1.0);
+    const double finalB = baseB * (durationB < durationA ? stretchAB.playbackScale : 1.0);
+    check(stretchAB.valid && std::abs(sourceA / finalA - sourceB / finalB) < 1.0e-9,
+          "STRETCH aligns both full source durations after applying the shared target BPM");
+
+    const auto stretchBA = m1::calculateDurationAlignment(
+        durationB, durationA, m1::DurationAlignmentMode::PitchPreservingStretch);
+    const double reverseA = baseA * (durationA < durationB ? stretchBA.playbackScale : 1.0);
+    const double reverseB = baseB * (durationB < durationA ? stretchBA.playbackScale : 1.0);
+    check(stretchBA.valid && std::abs(sourceA / reverseA - sourceB / reverseB) < 1.0e-9,
+          "STRETCH keeps the common timeline when the shorter source is Deck B");
+
+    const auto repeatAB = m1::calculateDurationAlignment(
+        30.0, 60.0, m1::DurationAlignmentMode::RepeatShort);
+    const auto repeatBA = m1::calculateDurationAlignment(
+        60.0, 30.0, m1::DurationAlignmentMode::RepeatShort);
+    check(repeatAB.valid && repeatAB.repeatCount == 2 &&
+          std::abs(30.0 * repeatAB.repeatCount - 60.0) < 1.0e-9 &&
+          repeatBA.valid && repeatBA.repeatCount == 2,
+          "REPEAT fills the same timeline in either deck order without truncating the longer source");
 
     const double extremeA = m1::alignedPlaybackRatio(0, 1.0, 400.0, 20.0,
                                                       1000.0, 400.0, 20.0);
@@ -103,8 +134,88 @@ void testSharedDurationAlignment() {
           "Extreme tempo ratios stay inside the pitch-shifter operating range");
 }
 
+void testDurationAlignmentModes() {
+    const auto repeat = m1::calculateDurationAlignment(
+        30.0, 60.0, m1::DurationAlignmentMode::RepeatShort);
+    check(repeat.valid && repeat.repeatCount == 2 &&
+          std::abs(repeat.playbackScale - 1.0) < 1.0e-9,
+          "Repeat mode duplicates a source that is exactly half the longer duration");
+
+    const auto stretch = m1::calculateDurationAlignment(
+        30.0, 60.0, m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(stretch.valid && stretch.repeatCount == 1 &&
+          std::abs(stretch.playbackScale - 0.5) < 1.0e-9,
+          "Stretch mode fills the longer duration without repeating the source");
+
+    const auto reverse = m1::calculateDurationAlignment(
+        60.0, 30.0, m1::DurationAlignmentMode::RepeatShort);
+    check(reverse.valid && reverse.repeatCount == 2,
+          "Repeat mode selects the shorter deck regardless of A/B order");
+
+    const auto nonInteger = m1::calculateDurationAlignment(
+        25.0, 60.0, m1::DurationAlignmentMode::RepeatShort);
+    check(nonInteger.valid && nonInteger.repeatCount == 3,
+          "Repeat mode loops a shorter source across a non-integer shared timeline");
+    const auto nonIntegerReverse = m1::calculateDurationAlignment(
+        60.0, 25.0, m1::DurationAlignmentMode::RepeatShort);
+    check(nonIntegerReverse.valid && nonIntegerReverse.repeatCount == 3,
+          "Repeat mode aligns a non-integer duration ratio when Deck B is shorter");
+
+    check(m1::shouldRepeatDeck(25.0, 60.0, 0) &&
+          !m1::shouldRepeatDeck(25.0, 60.0, 1),
+          "Only Deck A repeats when Deck A is shorter");
+    check(!m1::shouldRepeatDeck(60.0, 25.0, 0) &&
+          m1::shouldRepeatDeck(60.0, 25.0, 1),
+          "Only Deck B repeats when Deck B is shorter");
+    check(!m1::shouldRepeatDeck(60.0, 60.0, 0) &&
+          !m1::shouldRepeatDeck(60.0, 60.0, 1),
+          "Equal-duration decks do not enter auto-repeat");
+    check(!m1::shouldRepeatDeck(0.0, 60.0, 0) &&
+          !m1::shouldRepeatDeck(std::numeric_limits<double>::quiet_NaN(), 60.0, 0),
+          "Invalid durations never enable auto-repeat");
+
+    const auto tooWideStretch = m1::calculateDurationAlignment(
+        10.0, 50.0, m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(!tooWideStretch.valid,
+          "STRETCH rejects duration gaps beyond the supported 4:1 rate range");
+
+    const double supportedStretch = m1::durationAlignedPlaybackRatio(
+        0.5, 30.0, 60.0, 0, m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(std::abs(supportedStretch - 0.25) < 1.0e-9,
+          "STRETCH applies a supported final playback rate at the renderer lower bound");
+
+    const double unsupportedStretch = m1::durationAlignedPlaybackRatio(
+        0.5, 10.0, 50.0, 0, m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(std::abs(unsupportedStretch - 0.5) < 1.0e-9,
+          "STRETCH does not desynchronise the playhead when the renderer cannot reach the requested rate");
+
+    const double stretchDeckB = m1::durationAlignedPlaybackRatio(
+        1.0, 60.0, 30.0, 1, m1::DurationAlignmentMode::PitchPreservingStretch);
+    const double unchangedLongerDeck = m1::durationAlignedPlaybackRatio(
+        1.0, 60.0, 30.0, 0, m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(std::abs(stretchDeckB - 0.5) < 1.0e-9,
+          "STRETCH applies the duration correction to Deck B when Deck B is shorter");
+    check(std::abs(unchangedLongerDeck - 1.0) < 1.0e-9,
+          "STRETCH leaves the longer deck at its common-BPM playback rate");
+
+    const double repeatModeRate = m1::durationAlignedPlaybackRatio(
+        1.25, 30.0, 60.0, 0, m1::DurationAlignmentMode::RepeatShort);
+    check(std::abs(repeatModeRate - 1.25) < 1.0e-9,
+          "REPEAT never applies the STRETCH playback-rate correction");
+    const double invalidBaseRate = m1::durationAlignedPlaybackRatio(
+        std::numeric_limits<double>::quiet_NaN(), 30.0, 60.0, 0,
+        m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(std::abs(invalidBaseRate - 1.0) < 1.0e-9,
+          "Duration playback guard replaces a non-finite base rate with unity");
+
+    const auto invalid = m1::calculateDurationAlignment(
+        0.0, 60.0, m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(!invalid.valid,
+          "Duration alignment rejects zero-length sources");
+}
+
 void testBpm() {
-    const std::vector<double> tempos{60.0, 75.0, 90.0, 100.0, 120.0, 128.0, 140.0, 160.0, 200.0};
+    const std::vector<double> tempos{30.0, 40.0, 50.0, 55.0, 60.0, 75.0, 90.0, 100.0, 120.0, 128.0, 140.0, 160.0, 200.0, 220.0, 240.0};
     for (double expected : tempos) {
         auto audio = makeRhythm(expected, 30.0);
         const auto result = m1::detectBpm(audio, sr);
@@ -360,6 +471,40 @@ void testPitchShifterFrequencyAccuracy() {
     }
 }
 
+void testPitchShifterStereoImageCoherence() {
+    constexpr int blockSize = 512;
+    constexpr int totalSamples = static_cast<int>(sr * 2.0);
+    for (const float rightPolarity : {1.0f, -1.0f}) {
+        m1::PitchShifter shifter;
+        shifter.prepare(sr, blockSize);
+        shifter.setSemitones(7.0f);
+        juce::AudioBuffer<float> block(2, blockSize);
+        float maximumChannelError = 0.0f;
+        int sampleIndex = 0;
+        while (sampleIndex < totalSamples) {
+            const int count = juce::jmin(blockSize, totalSamples - sampleIndex);
+            for (int i = 0; i < count; ++i) {
+                const float sample = 0.3f * std::sin(
+                    juce::MathConstants<float>::twoPi * 440.0f *
+                    static_cast<float>(sampleIndex + i) / static_cast<float>(sr));
+                block.setSample(0, i, sample);
+                block.setSample(1, i, sample * rightPolarity);
+            }
+            shifter.process(block, count);
+            for (int i = 0; i < count; ++i) {
+                const float expectedRight = block.getSample(0, i) * rightPolarity;
+                maximumChannelError = juce::jmax(
+                    maximumChannelError, std::abs(block.getSample(1, i) - expectedRight));
+            }
+            sampleIndex += count;
+        }
+        check(maximumChannelError < 1.0e-6f,
+              rightPolarity > 0.0f
+                  ? "Pitch shifting preserves identical left/right stereo content"
+                  : "Pitch shifting preserves opposite-polarity stereo content");
+    }
+}
+
 void testPitchShifterTransitionClickSafety() {
     constexpr int blockSize = 256;
     constexpr int totalBlocks = 240;
@@ -562,7 +707,7 @@ void testScratchCubicInterpolation() {
 }
 
 void testBpmBoundaries() {
-    const std::vector<double> boundaryTempos{62.0, 65.0, 100.0, 175.0};
+    const std::vector<double> boundaryTempos{30.0, 40.0, 50.0, 62.0, 65.0, 100.0, 175.0, 220.0, 240.0};
     for (double expected : boundaryTempos) {
         auto audio = makeRhythm(expected, 30.0);
         const auto result = m1::detectBpm(audio, sr);
@@ -621,6 +766,7 @@ void testPitchShifterNonFiniteInputAndBlockStress() {
 
 int main() {
     testSharedDurationAlignment();
+    testDurationAlignmentModes();
     testBpm();
     testBpmRejectsNonFiniteSamples();
     testMatchKey();
@@ -635,6 +781,7 @@ int main() {
     testPitchShifterRejectsNonFiniteControls();
     testPitchShifterScratchTransition();
     testPitchShifterFrequencyAccuracy();
+    testPitchShifterStereoImageCoherence();
     testPitchShifterTransitionClickSafety();
     testPitchShifterNonFiniteInputAndBlockStress();
     if (failures != 0) {

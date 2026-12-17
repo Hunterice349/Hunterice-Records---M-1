@@ -7,6 +7,7 @@
 #include <vector>
 #include "MatchKey.h"
 #include "BpmEngine.h"
+#include "DurationAlignment.h"
 
 class HuntericeRecordsM1AudioProcessor final : public juce::AudioProcessor {
 public:
@@ -33,7 +34,9 @@ public:
  std::shared_ptr<const StemSet> getStemSet(int) const;
  void loadStemSetAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
  void installStemSet(int,std::shared_ptr<const StemSet>);
- void adjustBpm(int,double); void setBpm(int,double); double getBpm(int) const; double getDetectedBpm(int) const; bool isHostBpmAvailable() const noexcept; double getPlaybackRatio(int) const noexcept; void setLoopEnabled(int,bool) noexcept; bool isLoopEnabled(int) const noexcept; void seek(int,double); double position(int) const; void beginScratch(int,double); void updateScratch(int,double,double); void endScratch(int); void collectRetired();
+ void adjustBpm(int,double); void setBpm(int,double); double getBpm(int) const;
+ void setDurationAlignmentMode(m1::DurationAlignmentMode mode) noexcept { durationAlignmentMode.store(static_cast<int>(mode),std::memory_order_release); }
+ m1::DurationAlignmentMode getDurationAlignmentMode() const noexcept { return static_cast<m1::DurationAlignmentMode>(durationAlignmentMode.load(std::memory_order_acquire)); } double getDetectedBpm(int) const; bool isHostBpmAvailable() const noexcept; double getPlaybackRatio(int) const noexcept; void setLoopEnabled(int,bool) noexcept; bool isLoopEnabled(int) const noexcept; void seek(int,double); double position(int) const; void beginScratch(int,double); void updateScratch(int,double,double); void endScratch(int); void collectRetired();
  void setEditorSize(int width,int height) noexcept; juce::Point<int> getEditorSize() const noexcept;
  void matchKeyAsync(int,std::function<void(bool,juce::String)> = {});
  void separateTrackAsync(int,const juce::File&,const juce::File&,std::function<void(bool,juce::String)> = {});
@@ -71,6 +74,7 @@ private:
  std::atomic<double> bpmA{120.0},bpmB{120.0},bpmOffsetA{0.0},bpmOffsetB{0.0},detectedBpmA{120.0},detectedBpmB{120.0},seekA{0.0},seekB{0.0},hostTime{0.0},hostBpm{120.0};
  std::atomic<bool> hostBpmAvailable{false};
  std::atomic<bool> loopA{false},loopB{false};
+ std::atomic<int> durationAlignmentMode{0};
  std::atomic<double> scratchPositionA{0.0},scratchPositionB{0.0},scratchVelocityA{0.0},scratchVelocityB{0.0};
  std::atomic<bool> scratchActiveA{false},scratchActiveB{false};
  // UI-side source jumps are versioned so the audio thread can reset only the affected deck.
