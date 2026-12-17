@@ -341,7 +341,6 @@ public:
   const double speed=juce::jlimit(0.25,4.0,owner.getPlaybackRatio(sourceDeck));
   const float semitones=juce::jlimit(-24.0f,24.0f,owner.getPitchShift(sourceDeck)-static_cast<float>(12.0*std::log2(speed)));
   const double renderRate=stems->rate;
-  const auto& dParams=owner.deckDParams[static_cast<size_t>(sourceDeck)];
   const bool soloExists=[&]{
    for(int i=0;i<4;++i){
     const juce::String stemNames[]={"Drums","Bass","Other","Vocals"};
@@ -363,7 +362,8 @@ public:
    tempFile.deleteFile();
    auto stream=std::make_unique<juce::FileOutputStream>(tempFile);
    if(!stream->openedOk()){finish(false,"Could not create "+tempFile.getFileName());return jobHasFinished;}
-   auto writer=wav.createWriterFor(std::unique_ptr<juce::OutputStream>(std::move(stream)),
+   std::unique_ptr<juce::OutputStream> outputStream(std::move(stream));
+   auto writer=wav.createWriterFor(outputStream,
        juce::AudioFormatWriterOptions{}.withSampleRate(renderRate).withNumChannels(2).withBitsPerSample(24));
    if(!writer){finish(false,"Could not initialise WAV writer for "+stemName);return jobHasFinished;}
    const int inputSamples=stems->samples;
