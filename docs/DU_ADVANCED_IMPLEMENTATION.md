@@ -9,6 +9,31 @@ Separate Deck A / Separate Deck B commands, local/offline model selection,
 output-folder selection, cancellation, source-revision checks, and four-stem
 mixer as the fallback path.
 
+## Current branch progress (17 December 2026)
+
+Implemented in this isolated feature branch:
+
+- DU menu now stores a Standard / Advanced selection.
+- Standard selects the official local `htdemucs` checkpoint.
+- Advanced selects the official local `htdemucs_6s` checkpoint and validates
+  all six output WAVs.
+- Guitar and Piano are exposed as direct raw-WAV drag sources in the stem
+  panel. The existing four-stem mixer and processed export remain unchanged.
+- The helper's unit tests cover the six-output contract and required local
+  checkpoint. CI is building this branch on Windows and Linux.
+
+Not yet complete:
+
+- Guitar/Piano gain, mute, solo and processed export inside the plug-in.
+- Dynamic six-channel playback/mixer state.
+- FL Studio manual validation. Direct file drag is implemented, but automatic
+  Channel Rack or Playlist insertion is not claimed.
+- Mega 53 or specialist kick/snare/hi-hat models. See
+  `docs/DU_MODEL_RESEARCH.md`.
+
+Do not merge this draft branch until the latest Windows and Linux VST3 jobs
+pass and FL Studio regression testing is complete.
+
 ## Product behaviour
 
 - Keep the two source actions: Separate Deck A and Separate Deck B.
