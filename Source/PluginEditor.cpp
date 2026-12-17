@@ -471,7 +471,7 @@ void HuntericeRecordsM1AudioProcessorEditor::showStemPanel(int deck){
  if(!proc.getStemSet(deck)){statusText("No separated stems are loaded for this deck.");return;}
  stemDeck=deck;stemAttachments={};stemMuteAttachments={};stemSoloAttachments={};
  for(size_t i=0;i<4;++i){
-  exportedStemFiles[i]={};
+  exportedStemFiles[i]=juce::File();
   stemDragButtons[i].setEnabled(false);
  }
  const juce::String suffix=deck==0?"A":"B";
