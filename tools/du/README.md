@@ -69,7 +69,7 @@ The embedded helper is also available as `tools/du/m1_du.py`:
 python tools/du/m1_du.py \
   --input "/path/to/source.wav" \
   --output "/path/to/stems" \
-  --model-dir "/path/to/local/demucs-models" \\
+  --model-dir "/path/to/local/demucs-models" \
   --model htdemucs_6s
 ```
 
