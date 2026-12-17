@@ -153,8 +153,7 @@ int findBestMatchShift(const KeyResult& source,const KeyResult& target) noexcept
 }
 
 void PitchShifter::prepare(double sr, int) {
-    // Keep the original Match Key pitch response: apply the requested ratio
-    // directly, while retaining the finite sample-rate guard.
+    // Restore the original immediate Match Key pitch response.
     sampleRate=std::isfinite(sr)
         ? juce::jlimit(8000.0,192000.0,sr)
         : 48000.0;
@@ -169,21 +168,27 @@ void PitchShifter::reset() noexcept {
 }
 
 void PitchShifter::setSemitones(float semitones) noexcept {
-    // Match Key applies its semitone correction immediately, as in the
-    // original working implementation. Invalid controls safely return to unity.
+    // Apply the original pitch ratio immediately; invalid controls fall back
+    // to unity rather than allowing NaN/Inf into the delay-head calculation.
     const float safe=std::isfinite(semitones)
         ? juce::jlimit(-24.0f,24.0f,semitones) : 0.0f;
     ratio=std::pow(2.0f,safe/12.0f);
     const float safeDelay=juce::jmin(static_cast<float>(sampleRate*0.075),
-                                    static_cast<float>(ringSize-4)void PitchShifter::process(juce::AudioBuffer<float>& buffer, int numSamples) noexcept {
+                                    static_cast<float>(ringSize-4));
+    phaseStep=juce::jlimit(0.0f,0.02f,
+        std::abs(1.0f-ratio)/juce::jmax(2.0f,safeDelay));
+}
+
+void PitchShifter::process(juce::AudioBuffer<float>& buffer, int numSamples) noexcept {
     const int channels=std::min(2,buffer.getNumChannels());
     const int samplesToProcess=numSamples<0?buffer.getNumSamples():juce::jlimit(0,buffer.getNumSamples(),numSamples);
     if(channels<1 || samplesToProcess<1) return;
     const float delayLength=static_cast<float>(sampleRate*0.075);
     const float safeDelay=juce::jmin(delayLength,static_cast<float>(ringSize-4));
+
     if(std::abs(ratio-1.0f)<1.0e-5f) {
-        // Keep the delay history warm at unity so engaging Match Key never
-        // starts from stale silence. This preserves the later safe transition.
+        // Keep the delay history warm at unity so engaging Match Key starts
+        // with recent audio rather than stale silence.
         for(int c=0;c<channels;++c) {
             auto* samples=buffer.getWritePointer(c);
             auto& ring=delay[static_cast<size_t>(c)];
@@ -197,6 +202,7 @@ void PitchShifter::setSemitones(float semitones) noexcept {
         }
         return;
     }
+
     const float direction=ratio>1.0f?-1.0f:1.0f;
     for(int c=0;c<channels;++c) {
         auto* samples=buffer.getWritePointer(c);
@@ -231,11 +237,6 @@ void PitchShifter::setSemitones(float semitones) noexcept {
             write=(write+1)&(ringSize-1);
         }
     }
-}phaseStep;
-            if(p>=1.0f) p-=1.0f;
-            write=(write+1)&(ringSize-1);
-        }
-    }
 }
 
-}
+} // namespace m1
