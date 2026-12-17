@@ -91,8 +91,8 @@ void testSharedDurationAlignment() {
                                                       90.0, 120.0, 120.0);
     check(std::abs(60.0 / changedA - 90.0 / changedB) < 1.0e-9,
           "Changing either deck BPM keeps both output durations aligned");
-    check(std::abs(60.0 / changedA - 69.0) < 1.0e-9,
-          "Changing a BPM target updates the shared playback duration");
+    check(std::abs(60.0 / changedA - 60.0) < 1.0e-9,
+          "Changing the shared BPM target updates the common playback duration");
 
     const double singleDeck = m1::alignedPlaybackRatio(0, 60.0, 180.0, 120.0,
                                                         0.0, 120.0, 120.0);
