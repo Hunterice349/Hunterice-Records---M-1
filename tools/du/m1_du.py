@@ -20,8 +20,13 @@ import time
 import wave
 
 MODEL_NAME = "htdemucs"
-MODEL_CHECKPOINT = "955717e8-8726e21a.th"
-STEMS = ("drums", "bass", "other", "vocals")
+MODEL_CONFIG = {
+    # Official Demucs v4 local checkpoint signatures from facebookresearch/demucs.
+    "htdemucs": ("955717e8-8726e21a.th", ("drums", "bass", "other", "vocals")),
+    "htdemucs_6s": ("5c90dfd2-34c22ccb.th",
+                    ("drums", "bass", "other", "vocals", "guitar", "piano")),
+}
+STEMS = MODEL_CONFIG[MODEL_NAME][1]
 
 
 class SeparationError(RuntimeError):
@@ -111,8 +116,14 @@ def validate_wav(path: Path) -> tuple[int, int, int]:
     return channels, sample_rate, frames
 
 
-def validate_model_dir(model_dir: Path) -> Path:
-    checkpoint = model_dir / MODEL_CHECKPOINT
+def validate_model_dir(model_dir: Path, model_name: str = MODEL_NAME) -> Path:
+    if model_name not in MODEL_CONFIG:
+        raise SeparationError(
+            f"Unsupported Demucs model: {model_name}. "
+            f"Choose one of: {', '.join(MODEL_CONFIG)}."
+        )
+    checkpoint_name, _ = MODEL_CONFIG[model_name]
+    checkpoint = model_dir / checkpoint_name
     if not model_dir.is_dir() or not checkpoint.is_file():
         raise SeparationError(
             "Offline htdemucs model was not found. Expected local checkpoint: "
@@ -141,14 +152,15 @@ def validate_runtime_dependencies() -> None:
         )
 
 
-def validate_stem_set(stem_dir: Path, expected_duration_seconds: float | None = None) -> dict:
+def validate_stem_set(stem_dir: Path, expected_duration_seconds: float | None = None,
+                      stems: tuple[str, ...] = STEMS) -> dict:
     """Verify all four outputs are readable PCM WAVs with matching timelines.
 
     Demucs may resample to the model's native rate, so compare duration rather
     than requiring the stem sample rate to equal the source sample rate.
     """
     reference = None
-    for stem in STEMS:
+    for stem in stems:
         path = stem_dir / f"{stem}.wav"
         channels, sample_rate, frames = validate_wav(path)
         current = (channels, sample_rate, frames)
@@ -169,12 +181,14 @@ def validate_stem_set(stem_dir: Path, expected_duration_seconds: float | None = 
 
 def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
                    python_executable: str = sys.executable,
-                   cancel_file: Path | None = None) -> dict:
+                   cancel_file: Path | None = None,
+                   model_name: str = MODEL_NAME) -> dict:
     input_wav = input_wav.resolve()
     output_dir = output_dir.resolve()
     model_dir = model_dir.resolve()
     _, input_sample_rate, input_frames = validate_wav(input_wav)
-    validate_model_dir(model_dir)
+    validate_model_dir(model_dir, model_name)
+    stems = MODEL_CONFIG[model_name][1]
 
     executable = shutil.which(python_executable)
     if executable is None and not Path(python_executable).is_file():
@@ -195,7 +209,7 @@ def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
         command = [
             executable, "-m", "demucs",
             "--repo", str(model_dir),
-            "--name", MODEL_NAME,
+            "--name", model_name,
             "--device", "cpu",
             "--out", str(staging_dir),
             str(input_wav),
@@ -230,28 +244,31 @@ def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
             details = (stderr or stdout or "Demucs returned an error").strip()
             raise SeparationError(f"Demucs failed (exit {process.returncode}): {details[-4000:]}")
 
-        source_stems = staging_dir / MODEL_NAME / input_wav.stem
-        missing = [stem for stem in STEMS if not (source_stems / f"{stem}.wav").is_file()]
+        source_stems = staging_dir / model_name / input_wav.stem
+        missing = [stem for stem in stems if not (source_stems / f"{stem}.wav").is_file()]
         if missing:
             raise SeparationError("Separation finished without all expected stems: " + ", ".join(missing))
         validate_stem_set(
             source_stems,
             expected_duration_seconds=input_frames / input_sample_rate,
+            stems=stems,
         )
 
         publish_dir = staging_dir / "publish"
         publish_dir.mkdir()
         final_paths = {
             stem: str(final_dir / f"{stem}.wav")
-            for stem in STEMS
+            for stem in stems
         }
-        for stem in STEMS:
+        for stem in stems:
             shutil.copyfile(source_stems / f"{stem}.wav", publish_dir / f"{stem}.wav")
 
         manifest = {
             "engine": "Demucs",
-            "model": MODEL_NAME,
+            "model": model_name,
             "offline": True,
+            "source_duration_seconds": input_frames / input_sample_rate,
+            "available_stems": list(stems),
             "input": str(input_wav),
             "stems": final_paths,
         }
@@ -274,6 +291,8 @@ def main() -> int:
     parser.add_argument("--output", required=True, type=Path, help="Destination directory")
     parser.add_argument("--model-dir", required=True, type=Path,
                         help="Directory containing the local htdemucs checkpoint")
+    parser.add_argument("--model", choices=tuple(MODEL_CONFIG), default=MODEL_NAME,
+                        help="Offline Demucs model: htdemucs (4 stems) or htdemucs_6s (adds guitar and piano)")
     parser.add_argument("--python", default=sys.executable,
                         help="Python executable with Demucs installed")
     parser.add_argument("--log-file", type=Path,
@@ -282,10 +301,10 @@ def main() -> int:
                         help="Optional marker file used to cancel Demucs and its child processes")
     args = parser.parse_args()
     try:
-        validate_model_dir(args.model_dir)
+        validate_model_dir(args.model_dir, args.model)
         validate_runtime_dependencies()
         manifest = run_separation(args.input, args.output, args.model_dir, args.python,
-                                  args.cancel_file)
+                                  args.cancel_file, args.model)
     except SeparationCancelled as exc:
         message = f"M1-DU-CANCELLED: {exc}"
         if args.log_file is not None:
