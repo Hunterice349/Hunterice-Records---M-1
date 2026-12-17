@@ -972,15 +972,8 @@ double HuntericeRecordsM1AudioProcessor::getPlaybackRatio(int i)const noexcept{
  const double durationB=static_cast<double>(trackB->audio.getNumSamples())/trackB->rate/ratioB;
  const double shorter=juce::jmin(durationA,durationB), longer=juce::jmax(durationA,durationB);
  if(shorter<=0.0||longer<=0.0||durationA==durationB)return base;
- const auto alignment=m1::calculateDurationAlignment(
-     durationA,durationB,m1::DurationAlignmentMode::PitchPreservingStretch);
- if(!alignment.valid)return base;
- const double thisDuration=i==0?durationA:durationB;
- if(thisDuration>=longer)return base;
- const double stretched=base*alignment.playbackScale;
- // The render path is limited to 0.25x..4x. Never report a timeline ratio
- // that the audio renderer will silently clamp to a different playback rate.
- return std::isfinite(stretched)&&stretched>=0.25&&stretched<=4.0?stretched:base;
+ return m1::durationAlignedPlaybackRatio(
+     base,durationA,durationB,i,m1::DurationAlignmentMode::PitchPreservingStretch);
 }
 void HuntericeRecordsM1AudioProcessor::setLoopEnabled(int i,bool enabled) noexcept{if(i==0)loopA.store(enabled,std::memory_order_release);else if(i==1)loopB.store(enabled,std::memory_order_release);}
 bool HuntericeRecordsM1AudioProcessor::isLoopEnabled(int i)const noexcept{return i==0?loopA.load(std::memory_order_acquire):(i==1?loopB.load(std::memory_order_acquire):false);}
