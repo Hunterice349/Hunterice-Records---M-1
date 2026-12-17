@@ -622,7 +622,7 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
       +"\n\nUse DU > Choose local Demucs model folder and select the folder that contains this .th file. "
       +"No WAV files can be generated until the real model is installed.";
   statusText("DU NOT STARTED — local Demucs model checkpoint is missing.");
-  juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::Warning,"DU model is missing",message);
+  juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"DU model is missing",message);
   return;
  }
  if(!duOutputDirectory.isDirectory()&&!duOutputDirectory.createDirectory()){
@@ -661,7 +661,7 @@ void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
     safe->statusText("DU READY — "+message+" | Raw WAV stem buttons are ready below.");
    }else{
     safe->statusText("DU STEM LOAD FAILED — "+error);
-    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::Warning,
+    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
         "DU stem loading failed",error);
    }
   });
