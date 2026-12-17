@@ -38,6 +38,7 @@ public:
  void matchKeyAsync(int,std::function<void(bool,juce::String)> = {});
  void separateTrackAsync(int,const juce::File&,const juce::File&,std::function<void(bool,juce::String)> = {});
  void cancelSeparation() noexcept;
+ void exportProcessedStemsAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
  juce::String getDetectedKey(int) const;
  float getPitchShift(int) const;
  static juce::AudioProcessorValueTreeState::ParameterLayout makeParameters();
@@ -45,6 +46,7 @@ private:
  struct CallbackGate { std::mutex mutex; HuntericeRecordsM1AudioProcessor* owner=nullptr; };
  std::shared_ptr<CallbackGate> callbackGate;
  friend class M1KeyMatch;
+ friend class M1StemExportJob;
  struct DState {
   float low180[2]{}, low4k[2]{}, compEnvelope[2]{}, limiterEnvelope[2]{}, transientEnvelope[2]{};
   float thresholdDb=-18.0f, ratio=2.2f, lowDb=0.0f, midDb=0.0f, highDb=0.0f, ceilingDb=-1.0f, transient=0.0f, autoEnvelope=0.0f;
