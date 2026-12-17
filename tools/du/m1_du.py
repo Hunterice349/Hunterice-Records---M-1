@@ -126,7 +126,7 @@ def validate_model_dir(model_dir: Path, model_name: str = MODEL_NAME) -> Path:
     checkpoint = model_dir / checkpoint_name
     if not model_dir.is_dir() or not checkpoint.is_file():
         raise SeparationError(
-            "Offline htdemucs model was not found. Expected local checkpoint: "
+            f"Offline {model_name} model was not found. Expected local checkpoint: "
             f"{checkpoint}. The helper will not download model weights."
         )
     if checkpoint.stat().st_size < 1024 * 1024:
@@ -154,7 +154,7 @@ def validate_runtime_dependencies() -> None:
 
 def validate_stem_set(stem_dir: Path, expected_duration_seconds: float | None = None,
                       stems: tuple[str, ...] = STEMS) -> dict:
-    """Verify all four outputs are readable PCM WAVs with matching timelines.
+    """Verify every selected model output is a readable PCM WAV with a matching timeline.
 
     Demucs may resample to the model's native rate, so compare duration rather
     than requiring the stem sample rate to equal the source sample rate.
@@ -286,7 +286,7 @@ def run_separation(input_wav: Path, output_dir: Path, model_dir: Path,
     return manifest
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Offline M-1 four-stem separation")
+    parser = argparse.ArgumentParser(description="Offline M-1 four- or six-stem separation")
     parser.add_argument("--input", required=True, type=Path, help="PCM WAV source file")
     parser.add_argument("--output", required=True, type=Path, help="Destination directory")
     parser.add_argument("--model-dir", required=True, type=Path,
