@@ -3,7 +3,7 @@ on:
   push:
     branches: [main, feature/m1-vst3-foundation, feature/m1-d-processing-rack, feature/m1-match-key, feature/m1-color-scratch-scrub, work/m1-du-sampler-ui-20261215]
   pull_request:
-    branches: [main]
+    branches: [main, work/m1-du-sampler-ui-20261215]
   workflow_dispatch:
 permissions:
   contents: read
