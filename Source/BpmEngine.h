@@ -1,15 +1,13 @@
 #pragma once
 #include <JuceHeader.h>
 namespace m1 {
-// Each deck's BPM target proposes a playback duration. With both decks loaded,
-// their proposals are combined into one common duration for exact A/B alignment.
-// The 0.25x..4x limits preserve the pitch shifter's supported operating range.
-// Both decks use one shared target BPM (targetBpmA). Each source is
-// time-stretched to a common output duration; no source samples are trimmed.
-// The common duration is derived from each source's detected beat rate at the
-// shared target. If the clips contain different beat counts, this is a
-// duration compromise: exact equal BPM and equal full-length duration cannot
-// both be mathematically guaranteed for different beat counts.
+// Both decks use targetBpmA as their single shared target tempo. With both
+// sources loaded, each source proposes its full-length duration at that tempo;
+// the proposals are averaged to obtain one common playback duration. The
+// playback-rate clamp (0.25x..4x) protects the supported pitch-shifter range.
+// No source samples are trimmed. When clips contain different beat counts,
+// equal effective BPM and equal full-length duration cannot both be guaranteed;
+// the common-duration calculation keeps both complete sources aligned in time.
 inline double alignedPlaybackRatio(int deck,
                                    double durationA, double targetBpmA, double detectedBpmA,
                                    double durationB, double targetBpmB, double detectedBpmB) noexcept {
