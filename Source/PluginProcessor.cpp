@@ -863,7 +863,11 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
  if(i<0||i>1||!f.existsAsFile()){e="File not found";return false;}
  juce::AudioFormatManager fm;fm.registerBasicFormats();std::unique_ptr<juce::AudioFormatReader>rd(fm.createReaderFor(f));
  if(!rd||rd->sampleRate<8000||rd->sampleRate>96000||rd->lengthInSamples<1){e="Unsupported audio or sample rate (8–96 kHz supported)";return false;}
- const int n=int(std::min<juce::int64>(rd->lengthInSamples,static_cast<juce::int64>(rd->sampleRate*300.0)));
+ if(rd->lengthInSamples>std::numeric_limits<int>::max()){e="Audio file is too long for the current playback buffer.";return false;}
+ const int n=static_cast<int>(rd->lengthInSamples);
+ const auto requiredBytes=static_cast<std::uint64_t>(n)*2ull*sizeof(float);
+ constexpr std::uint64_t maxTrackBytes=512ull*1024ull*1024ull;
+ if(requiredBytes>maxTrackBytes){e="Audio file exceeds the 512 MiB in-memory track limit.";return false;}
  auto tr=std::make_shared<Track>();tr->audio.setSize(2,n);tr->audio.clear();tr->rate=rd->sampleRate;tr->path=f.getFullPathName();
  const bool stereo=rd->numChannels>1;
  if(!rd->read(&tr->audio,0,n,0,true,stereo)){e="Audio decode failed";return false;}
@@ -898,7 +902,7 @@ bool HuntericeRecordsM1AudioProcessor::loadTrack(int i,const juce::File&f,juce::
  }
  const double detected=bpmResult.valid()?bpmResult.bpm:120.0;
  (i==0?detectedBpmA:detectedBpmB).store(detected);
- (i==0?bpmA:bpmB).store(detected);
+ if(!getTrack(otherDeck)){bpmA.store(detected);bpmB.store(detected);}
  (i==0?bpmOffsetA:bpmOffsetB).store(0.0);
  (i==0?seekA:seekB).store(0.0);
  (otherDeck==0?seekA:seekB).store(
@@ -933,7 +937,9 @@ void HuntericeRecordsM1AudioProcessor::setBpm(int i,double v){
        +(deck==0?seekA:seekB).load(std::memory_order_relaxed));
  };
  const double positionA=currentPosition(0),positionB=currentPosition(1);
- (i==0?bpmA:bpmB).store(juce::jlimit(20.0,400.0,v),std::memory_order_relaxed);
+ const double target=juce::jlimit(20.0,400.0,v);
+ bpmA.store(target,std::memory_order_relaxed);
+ bpmB.store(target,std::memory_order_relaxed);
  seekA.store(m1::scratch::seekOffsetForPosition(positionA,anchorTime,getPlaybackRatio(0)),std::memory_order_relaxed);
  seekB.store(m1::scratch::seekOffsetForPosition(positionB,anchorTime,getPlaybackRatio(1)),std::memory_order_relaxed);
 }
@@ -945,13 +951,8 @@ double HuntericeRecordsM1AudioProcessor::getDetectedBpm(int i)const{return i<0||
 bool HuntericeRecordsM1AudioProcessor::isHostBpmAvailable()const noexcept{return hostBpmAvailable.load(std::memory_order_acquire);}
 double HuntericeRecordsM1AudioProcessor::getPlaybackRatio(int i)const noexcept{
  if(i<0||i>1)return 1.0;
- const auto trackA=getTrack(0),trackB=getTrack(1);
- const double durationA=trackA&&trackA->rate>0.0
-  ?static_cast<double>(trackA->audio.getNumSamples())/trackA->rate:0.0;
- const double durationB=trackB&&trackB->rate>0.0
-  ?static_cast<double>(trackB->audio.getNumSamples())/trackB->rate:0.0;
- return m1::alignedPlaybackRatio(i,durationA,getBpm(0),getDetectedBpm(0),
-                                  durationB,getBpm(1),getDetectedBpm(1));
+ return m1::alignedPlaybackRatio(i,0.0,getBpm(0),getDetectedBpm(0),
+                                  0.0,getBpm(0),getDetectedBpm(1));
 }
 void HuntericeRecordsM1AudioProcessor::setLoopEnabled(int i,bool enabled) noexcept{if(i==0)loopA.store(enabled,std::memory_order_release);else if(i==1)loopB.store(enabled,std::memory_order_release);}
 bool HuntericeRecordsM1AudioProcessor::isLoopEnabled(int i)const noexcept{return i==0?loopA.load(std::memory_order_acquire):(i==1?loopB.load(std::memory_order_acquire):false);}
@@ -1052,7 +1053,7 @@ void HuntericeRecordsM1AudioProcessor::setStateInformation(const void*d,int n){
  auto ap=s.getProperty("aPath").toString(),bp=s.getProperty("bPath").toString();
  auto asp=s.getProperty("aStemPath").toString(),bsp=s.getProperty("bStemPath").toString();
  const double av=s.getProperty("aBpm",120.0),bv=s.getProperty("bBpm",120.0);
- const bool al=s.getProperty("aLoop",true),bl=s.getProperty("bLoop",true);
+ const bool al=s.getProperty("aLoop",false),bl=s.getProperty("bLoop",false);
  setEditorSize(static_cast<int>(s.getProperty("editorWidth",1032)),static_cast<int>(s.getProperty("editorHeight",576)));
  for(auto*k:{"aPath","bPath","aStemPath","bStemPath","aBpm","bBpm","aLoop","bLoop","editorWidth","editorHeight"})s.removeProperty(k,nullptr);
  parameters.replaceState(s);bpmA.store(av);bpmB.store(bv);loopA.store(al);loopB.store(bl);bpmOffsetA.store(0.0);bpmOffsetB.store(0.0);
