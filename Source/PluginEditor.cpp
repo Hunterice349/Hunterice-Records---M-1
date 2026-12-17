@@ -470,13 +470,14 @@ void HuntericeRecordsM1AudioProcessorEditor::showDPanel(int deck){
 
 void HuntericeRecordsM1AudioProcessorEditor::hideDPanel(){dPanel.setVisible(false);statusText("M-1 READY");}
 void HuntericeRecordsM1AudioProcessorEditor::showStemPanel(int deck){
- if(!proc.getStemSet(deck)){statusText("No separated stems are loaded for this deck.");return;}
+ const auto loadedStemSet=proc.getStemSet(deck);
+ if(!loadedStemSet){statusText("No separated stems are loaded for this deck.");return;}
  stemDeck=deck;stemAttachments={};stemMuteAttachments={};stemSoloAttachments={};
  for(size_t i=0;i<6;++i){
   exportedStemFiles[i]=juce::File();
   stemDragButtons[i].setEnabled(false);
  }
- const auto sourceStemFolder=juce::File(proc.getStemSet(deck)->directory);
+ const auto sourceStemFolder=juce::File(loadedStemSet->directory);
  for(size_t i=4;i<6;++i){
   const auto stemName=i==4?"guitar":"piano";
   exportedStemFiles[i]=sourceStemFolder.getChildFile(juce::String(stemName)+".wav");
