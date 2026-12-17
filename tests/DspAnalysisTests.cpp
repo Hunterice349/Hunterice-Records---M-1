@@ -734,6 +734,33 @@ void testScratchInputSanitization() {
           "Scratch velocity remains within its supported range");
 }
 
+void testScratchBoundaryPlayback() {
+    constexpr double duration = 1.0;
+    const double lastValid = duration - 1.0 / sr;
+
+    check(m1::scratch::clampScratchSamplePosition(-0.5, 8) == 0.0,
+          "Non-loop scratch sample positions clamp at the beginning");
+    check(m1::scratch::clampScratchSamplePosition(9.0, 8) == 7.0,
+          "Non-loop scratch sample positions clamp at the end");
+
+    check(std::abs(m1::scratch::advanceScratchPosition(
+              0.1, -2.0, 0.1, duration, sr, false)) < 1.0e-12,
+          "Reverse scratch stops at the beginning when looping is disabled");
+    check(std::abs(m1::scratch::advanceScratchPosition(
+              0.95, 2.0, 0.1, duration, sr, false) - lastValid) < 1.0e-12,
+          "Forward scratch stops at the end when looping is disabled");
+    check(std::abs(m1::scratch::advanceScratchPosition(
+              0.1, -2.0, 0.1, duration, sr, true) - 0.9) < 1.0e-12,
+          "Reverse scratch wraps across the beginning when looping is enabled");
+    check(std::abs(m1::scratch::advanceScratchPosition(
+              0.95, 2.0, 0.1, duration, sr, true) - 0.15) < 1.0e-12,
+          "Forward scratch wraps across the end when looping is enabled");
+    check(m1::scratch::advanceScratchPosition(
+              0.5, 1.0, std::numeric_limits<double>::quiet_NaN(),
+              duration, sr, false) == 0.0,
+          "Scratch advancement rejects non-finite block durations");
+}
+
 void testScratchReversePlayback() {
     juce::AudioBuffer<float> ramp(1, 4);
     for (int i = 0; i < 4; ++i)
@@ -853,6 +880,7 @@ int main() {
     testSeekOffsetReanchoring();
     testDeckTransitionFadeIn();
     testScratchInputSanitization();
+    testScratchBoundaryPlayback();
     testScratchReversePlayback();
     testScratchCubicInterpolation();
     testPitchShifterRejectsNonFiniteControls();
