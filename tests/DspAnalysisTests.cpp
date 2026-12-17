@@ -1,4 +1,5 @@
 #include "BpmEngine.h"
+#include "DurationAlignment.h"
 #include "MatchKey.h"
 #include "ScratchPlayback.h"
 #include <cmath>
@@ -101,6 +102,35 @@ void testSharedDurationAlignment() {
                                                       1000.0, 400.0, 20.0);
     check(extremeA == 4.0 && extremeB == 4.0,
           "Extreme tempo ratios stay inside the pitch-shifter operating range");
+}
+
+void testDurationAlignmentModes() {
+    const auto repeat = m1::calculateDurationAlignment(
+        30.0, 60.0, m1::DurationAlignmentMode::RepeatShort);
+    check(repeat.valid && repeat.repeatCount == 2 &&
+          std::abs(repeat.playbackScale - 1.0) < 1.0e-9,
+          "Repeat mode duplicates a source that is exactly half the longer duration");
+
+    const auto stretch = m1::calculateDurationAlignment(
+        30.0, 60.0, m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(stretch.valid && stretch.repeatCount == 1 &&
+          std::abs(stretch.playbackScale - 0.5) < 1.0e-9,
+          "Stretch mode fills the longer duration without repeating the source");
+
+    const auto reverse = m1::calculateDurationAlignment(
+        60.0, 30.0, m1::DurationAlignmentMode::RepeatShort);
+    check(reverse.valid && reverse.repeatCount == 2,
+          "Repeat mode selects the shorter deck regardless of A/B order");
+
+    const auto nonInteger = m1::calculateDurationAlignment(
+        25.0, 60.0, m1::DurationAlignmentMode::RepeatShort);
+    check(!nonInteger.valid,
+          "Repeat mode rejects non-integer duration ratios instead of cutting phrases");
+
+    const auto invalid = m1::calculateDurationAlignment(
+        0.0, 60.0, m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(!invalid.valid,
+          "Duration alignment rejects zero-length sources");
 }
 
 void testBpm() {
@@ -621,6 +651,7 @@ void testPitchShifterNonFiniteInputAndBlockStress() {
 
 int main() {
     testSharedDurationAlignment();
+    testDurationAlignmentModes();
     testBpm();
     testBpmRejectsNonFiniteSamples();
     testMatchKey();
