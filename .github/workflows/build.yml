@@ -1,7 +1,7 @@
 name: M-1 Cross-platform build
 on:
   push:
-    branches: [main, feature/m1-vst3-foundation, feature/m1-d-processing-rack, feature/m1-match-key, feature/m1-color-scratch-scrub, work/m1-du-sampler-ui-20261215]
+    branches: [main, feature/m1-vst3-foundation, feature/m1-d-processing-rack, feature/m1-match-key, feature/m1-color-scratch-scrub, work/m1-du-sampler-ui-20261215, work/m1-stage5-scratch-20261217]
   pull_request:
     branches: [main]
   workflow_dispatch:
