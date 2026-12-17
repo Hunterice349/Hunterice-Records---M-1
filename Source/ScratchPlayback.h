@@ -77,6 +77,44 @@ inline double wrapSamplePosition(double position, int sampleCount) noexcept
     return wrapped;
 }
 
+inline double clampScratchSamplePosition(double position, int sampleCount) noexcept
+{
+    if (sampleCount <= 0 || !std::isfinite(position))
+        return 0.0;
+    return juce::jlimit(0.0, static_cast<double>(sampleCount - 1), position);
+}
+
+// Advance the scratch head in source seconds. Looping wraps in both
+// directions; with looping disabled the head stops at the file boundaries.
+inline double advanceScratchPosition(double position,
+                                     double velocity,
+                                     double elapsedSeconds,
+                                     double duration,
+                                     double sampleRate,
+                                     bool loop) noexcept
+{
+    if (!std::isfinite(position) || !std::isfinite(velocity) ||
+        !std::isfinite(elapsedSeconds) || !std::isfinite(duration) ||
+        !std::isfinite(sampleRate) || elapsedSeconds < 0.0 ||
+        duration <= 0.0 || sampleRate <= 0.0)
+        return 0.0;
+
+    const double next = position + velocity * elapsedSeconds;
+    if (!std::isfinite(next))
+        return 0.0;
+
+    if (loop)
+    {
+        double wrapped = std::fmod(next, duration);
+        if (wrapped < 0.0)
+            wrapped += duration;
+        return wrapped;
+    }
+
+    const double lastValid = std::max(0.0, duration - 1.0 / sampleRate);
+    return juce::jlimit(0.0, lastValid, next);
+}
+
 // Cubic Catmull-Rom interpolation for scratch gestures. Unlike linear
 // interpolation this better preserves the waveform shape at fractional
 // playback positions; clamping to the four-point neighbourhood prevents
