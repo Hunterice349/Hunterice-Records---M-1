@@ -157,6 +157,21 @@ void testDurationAlignmentModes() {
     check(!nonInteger.valid,
           "Repeat mode rejects non-integer duration ratios instead of cutting phrases");
 
+    const auto tooWideStretch = m1::calculateDurationAlignment(
+        10.0, 50.0, m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(!tooWideStretch.valid,
+          "STRETCH rejects duration gaps beyond the supported 4:1 rate range");
+
+    const double supportedStretch = m1::durationAlignedPlaybackRatio(
+        0.5, 30.0, 60.0, 0, m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(std::abs(supportedStretch - 0.25) < 1.0e-9,
+          "STRETCH applies a supported final playback rate at the renderer lower bound");
+
+    const double unsupportedStretch = m1::durationAlignedPlaybackRatio(
+        0.5, 10.0, 50.0, 0, m1::DurationAlignmentMode::PitchPreservingStretch);
+    check(std::abs(unsupportedStretch - 0.5) < 1.0e-9,
+          "STRETCH does not desynchronise the playhead when the renderer cannot reach the requested rate");
+
     const auto invalid = m1::calculateDurationAlignment(
         0.0, 60.0, m1::DurationAlignmentMode::PitchPreservingStretch);
     check(!invalid.valid,
