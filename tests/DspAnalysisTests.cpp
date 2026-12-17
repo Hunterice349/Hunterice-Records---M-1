@@ -78,34 +78,29 @@ void testSharedDurationAlignment() {
                                                     90.0, 120.0, 120.0);
     const double ratioB = m1::alignedPlaybackRatio(1, 60.0, 120.0, 120.0,
                                                     90.0, 120.0, 120.0);
-    const double renderedA = 60.0 / ratioA;
-    const double renderedB = 90.0 / ratioB;
-    check(std::abs(renderedA - renderedB) < 1.0e-9,
-          "Two loaded decks are stretched to exactly the same common duration");
-    check(std::abs(renderedA - 75.0) < 1.0e-9,
-          "Common duration follows the average of both BPM target durations");
+    check(std::abs(ratioA - 1.0) < 1.0e-9 && std::abs(ratioB - 1.0) < 1.0e-9,
+          "Both decks use the selected common BPM instead of averaging durations");
 
     const double changedA = m1::alignedPlaybackRatio(0, 60.0, 150.0, 120.0,
-                                                      90.0, 120.0, 120.0);
+                                                      90.0, 150.0, 120.0);
     const double changedB = m1::alignedPlaybackRatio(1, 60.0, 150.0, 120.0,
-                                                      90.0, 120.0, 120.0);
-    check(std::abs(60.0 / changedA - 90.0 / changedB) < 1.0e-9,
-          "Changing either deck BPM keeps both output durations aligned");
-    check(std::abs(60.0 / changedA - 69.0) < 1.0e-9,
-          "Changing a BPM target updates the shared playback duration");
+                                                      90.0, 150.0, 120.0);
+    check(std::abs(changedA - 1.25) < 1.0e-9 && std::abs(changedB - 1.25) < 1.0e-9,
+          "Changing the common target changes both real playback speeds equally");
+    check(60.0 / changedA < 90.0 / changedB,
+          "A shorter source is played fully and ends before the longer source");
 
     const double singleDeck = m1::alignedPlaybackRatio(0, 60.0, 180.0, 120.0,
-                                                        0.0, 120.0, 120.0);
+                                                        0.0, 180.0, 120.0);
     check(std::abs(singleDeck - 1.5) < 1.0e-9,
-          "Single-deck playback retains ordinary target-BPM behavior");
+          "Single-deck playback follows the selected target BPM");
 
-    const double extremeA = m1::alignedPlaybackRatio(0, 1.0, 120.0, 120.0,
-                                                      1000.0, 120.0, 120.0);
-    const double extremeB = m1::alignedPlaybackRatio(1, 1.0, 120.0, 120.0,
-                                                      1000.0, 120.0, 120.0);
-    check(extremeA >= 0.25 && extremeA <= 4.0 &&
-          extremeB >= 0.25 && extremeB <= 4.0,
-          "Extreme source-length differences stay within safe playback-rate limits");
+    const double extremeA = m1::alignedPlaybackRatio(0, 1.0, 400.0, 20.0,
+                                                      1000.0, 400.0, 20.0);
+    const double extremeB = m1::alignedPlaybackRatio(1, 1.0, 400.0, 20.0,
+                                                      1000.0, 400.0, 20.0);
+    check(extremeA == 4.0 && extremeB == 4.0,
+          "Extreme tempo ratios stay inside the pitch-shifter operating range");
 }
 
 void testBpm() {
