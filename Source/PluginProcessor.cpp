@@ -8,7 +8,8 @@
 #include <vector>
 
 namespace {
-float readSample(const juce::AudioBuffer<float>& b,int channel,double position,bool loop) noexcept {
+float readSample(const juce::AudioBuffer<float>& b,int channel,double position,bool loop,bool scratch=false) noexcept {
+ if(scratch)return m1::scratch::readCubicSample(b,channel,position,loop);
  const int count=b.getNumSamples();
  if(count<=0||channel<0||channel>=b.getNumChannels()||!std::isfinite(position))return 0.0f;
  if(loop)return m1::scratch::readWrappedSample(b,channel,position);
@@ -718,19 +719,19 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
             const double sampleB=sourceStartB+static_cast<double>(offset+i)*playbackB*(trackB?trackB->rate/rate:1.0);
             if(stemSetA){
              float l=0.0f,r=0.0f;const double stemPosition=sampleA*(stemSetA->rate/(trackA?trackA->rate:stemSetA->rate));
-             for(int st=0;st<4;++st){const float level=stemLevelA[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetA->audio[static_cast<size_t>(st)],0,stemPosition,loopA.load(std::memory_order_relaxed))*level;r+=readSample(stemSetA->audio[static_cast<size_t>(st)],1,stemPosition,loopA.load(std::memory_order_relaxed))*level;}}
+             for(int st=0;st<4;++st){const float level=stemLevelA[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetA->audio[static_cast<size_t>(st)],0,stemPosition,loopA.load(std::memory_order_relaxed),scratchingA)*level;r+=readSample(stemSetA->audio[static_cast<size_t>(st)],1,stemPosition,loopA.load(std::memory_order_relaxed),scratchingA)*level;}}
              deckBufferA.setSample(0,i,l);deckBufferA.setSample(1,i,r);
             }else{
-             deckBufferA.setSample(0,i,trackA?readSample(trackA->audio,0,sampleA,loopA.load(std::memory_order_relaxed)):0.0f);
-             deckBufferA.setSample(1,i,trackA?readSample(trackA->audio,trackA->audio.getNumChannels()>1?1:0,sampleA,loopA.load(std::memory_order_relaxed)):0.0f);
+             deckBufferA.setSample(0,i,trackA?readSample(trackA->audio,0,sampleA,loopA.load(std::memory_order_relaxed),scratchingA):0.0f);
+             deckBufferA.setSample(1,i,trackA?readSample(trackA->audio,trackA->audio.getNumChannels()>1?1:0,sampleA,loopA.load(std::memory_order_relaxed),scratchingA):0.0f);
             }
             if(stemSetB){
              float l=0.0f,r=0.0f;const double stemPosition=sampleB*(stemSetB->rate/(trackB?trackB->rate:stemSetB->rate));
-             for(int st=0;st<4;++st){const float level=stemLevelB[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetB->audio[static_cast<size_t>(st)],0,stemPosition,loopB.load(std::memory_order_relaxed))*level;r+=readSample(stemSetB->audio[static_cast<size_t>(st)],1,stemPosition,loopB.load(std::memory_order_relaxed))*level;}}
+             for(int st=0;st<4;++st){const float level=stemLevelB[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetB->audio[static_cast<size_t>(st)],0,stemPosition,loopB.load(std::memory_order_relaxed),scratchingB)*level;r+=readSample(stemSetB->audio[static_cast<size_t>(st)],1,stemPosition,loopB.load(std::memory_order_relaxed),scratchingB)*level;}}
              deckBufferB.setSample(0,i,l);deckBufferB.setSample(1,i,r);
             }else{
-             deckBufferB.setSample(0,i,trackB?readSample(trackB->audio,0,sampleB,loopB.load(std::memory_order_relaxed)):0.0f);
-             deckBufferB.setSample(1,i,trackB?readSample(trackB->audio,trackB->audio.getNumChannels()>1?1:0,sampleB,loopB.load(std::memory_order_relaxed)):0.0f);
+             deckBufferB.setSample(0,i,trackB?readSample(trackB->audio,0,sampleB,loopB.load(std::memory_order_relaxed),scratchingB):0.0f);
+             deckBufferB.setSample(1,i,trackB?readSample(trackB->audio,trackB->audio.getNumChannels()>1?1:0,sampleB,loopB.load(std::memory_order_relaxed),scratchingB):0.0f);
             }
         }
         shifterA.process(deckBufferA, chunk);
