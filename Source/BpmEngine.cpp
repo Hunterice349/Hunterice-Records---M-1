@@ -51,9 +51,10 @@ BpmResult detectBpm(const juce::AudioBuffer<float>& audio, double sampleRate) {
     }
     int bestLag=0; double bestScore=-1.0;
     for(int lag=minLag;lag<=maxLag;++lag) {
-        double score=scores[static_cast<size_t>(lag)];
-        if(lag*2<=maxLag) score=std::max(score,scores[static_cast<size_t>(lag*2)]*0.96);
-        if(lag/2>=minLag) score=std::max(score,scores[static_cast<size_t>(lag/2)]*0.94);
+        // Score this lag only from its own autocorrelation. Folding longer
+        // or shorter lags into the candidate score biases the detector toward
+        // subharmonics (for example 90 BPM reported as 45 BPM).
+        const double score=scores[static_cast<size_t>(lag)];
         if(score>bestScore) { bestScore=score; bestLag=lag; }
     }
     if(bestLag==0 || bestScore<0.015) return result;
