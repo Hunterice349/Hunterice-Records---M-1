@@ -120,10 +120,11 @@ private:
 class M1DUJob final : public juce::ThreadPoolJob {
 public:
  M1DUJob(HuntericeRecordsM1AudioProcessor& p,int deck,juce::File modelDirectory,
-         juce::File outputDirectory,std::function<void(bool,juce::String)> callback)
+         juce::File outputDirectory,juce::String selectedModel,
+         std::function<void(bool,juce::String)> callback)
   :ThreadPoolJob("M-1 offline DU separation"),owner(p),sourceDeck(deck),
    modelDir(std::move(modelDirectory)),outputDir(std::move(outputDirectory)),
-   done(std::move(callback)) {}
+   modelName(std::move(selectedModel)),done(std::move(callback)) {}
 
  JobStatus runJob() override {
   juce::File temporaryRoot;
@@ -218,6 +219,7 @@ public:
   arguments.add("--input");arguments.add(input.getFullPathName());
   arguments.add("--output");arguments.add(outputDir.getFullPathName());
   arguments.add("--model-dir");arguments.add(modelDir.getFullPathName());
+  arguments.add("--model");arguments.add(modelName);
   const auto logFile=temporaryRoot.getChildFile("du-process.log");
   arguments.add("--log-file");arguments.add(logFile.getFullPathName());
   const auto cancelFile=temporaryRoot.getChildFile("du-cancel.request");
@@ -276,22 +278,32 @@ public:
    finish(false,"Deck source changed during DU separation; stale results were discarded.");
    return jobHasFinished;
   }
-  const bool complete=resultFolder.getChildFile("drums.wav").existsAsFile()
+  const bool fourStems=resultFolder.getChildFile("drums.wav").existsAsFile()
       &&resultFolder.getChildFile("bass.wav").existsAsFile()
       &&resultFolder.getChildFile("other.wav").existsAsFile()
-      &&resultFolder.getChildFile("vocals.wav").existsAsFile()
+      &&resultFolder.getChildFile("vocals.wav").existsAsFile();
+  const bool sixStemExtras=modelName=="htdemucs_6s"
+      ?resultFolder.getChildFile("guitar.wav").existsAsFile()
+       &&resultFolder.getChildFile("piano.wav").existsAsFile()
+      :true;
+  const bool complete=fourStems&&sixStemExtras
       &&resultFolder.getChildFile("manifest.json").existsAsFile();
   if(!complete){
-   finish(false,"DU returned success but the four expected stem files were not found.");
+   finish(false,"DU returned success but one or more expected model stem files were not found.");
    return jobHasFinished;
   }
-  finish(true,"DU finished offline: drums, bass, other and vocals saved to "+resultFolder.getFullPathName());
+  finish(true,modelName=="htdemucs_6s"
+      ?"DU finished offline: drums, bass, other, vocals, guitar and piano saved to "
+      +resultFolder.getFullPathName()
+      :"DU finished offline: drums, bass, other and vocals saved to "
+      +resultFolder.getFullPathName());
   return jobHasFinished;
  }
 private:
  HuntericeRecordsM1AudioProcessor& owner;
  int sourceDeck;
  juce::File modelDir,outputDir;
+ juce::String modelName;
  std::function<void(bool,juce::String)> done;
 };
 
@@ -837,12 +849,16 @@ void HuntericeRecordsM1AudioProcessor::loadTrackAsync(int i,const juce::File&f,s
 }
 void HuntericeRecordsM1AudioProcessor::separateTrackAsync(
  int deck,const juce::File& modelDirectory,const juce::File& outputDirectory,
- std::function<void(bool,juce::String)> callback){
+ const juce::String& modelName,std::function<void(bool,juce::String)> callback){
  if(deck<0||deck>1){
   if(callback)callback(false,"Invalid deck selection.");
   return;
  }
- duJobs.addJob(new M1DUJob(*this,deck,modelDirectory,outputDirectory,std::move(callback)),true);
+ if(modelName!="htdemucs"&&modelName!="htdemucs_6s"){
+  if(callback)callback(false,"Unsupported DU model selection.");
+  return;
+ }
+ duJobs.addJob(new M1DUJob(*this,deck,modelDirectory,outputDirectory,modelName,std::move(callback)),true);
 }
 
 

@@ -181,5 +181,62 @@ class DUValidationTests(unittest.TestCase):
             self.assertEqual(sentinel.read_text(encoding="utf-8"), "preserve")
 
 
+    def test_publishes_six_stems_for_offline_htdemucs_6s(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "song.wav"
+            output = root / "results"
+            model = root / "models"
+            model.mkdir()
+            (model / "5c90dfd2-34c22ccb.th").write_bytes(b"x" * (1024 * 1024))
+            self.make_wav(source)
+
+            class FakeSixStemProcess:
+                pid = 12346
+                returncode = 0
+
+                def communicate(self, timeout=None):
+                    args = command_holder[0]
+                    self.assert_model = args[args.index("--name") + 1]
+                    staging = Path(args[args.index("--out") + 1])
+                    stem_dir = staging / "htdemucs_6s" / "song"
+                    stem_dir.mkdir(parents=True)
+                    for name in ("drums", "bass", "other", "vocals", "guitar", "piano"):
+                        self_outer.make_wav(stem_dir / f"{name}.wav")
+                    return "", ""
+
+                def poll(self):
+                    return self.returncode
+
+            self_outer = self
+            command_holder = [None]
+
+            def fake_popen(args, **kwargs):
+                command_holder[0] = args
+                return FakeSixStemProcess()
+
+            with patch("m1_du.subprocess.Popen", side_effect=fake_popen):
+                manifest = run_separation(
+                    source, output, model, model_name="htdemucs_6s"
+                )
+
+            result_dir = output / "song"
+            expected = {"drums", "bass", "other", "vocals", "guitar", "piano"}
+            self.assertEqual(set(manifest["stems"]), expected)
+            self.assertEqual(set(manifest["available_stems"]), expected)
+            self.assertEqual(manifest["model"], "htdemucs_6s")
+            self.assertAlmostEqual(manifest["source_duration_seconds"], 128 / 44100)
+            for name in expected:
+                self.assertTrue((result_dir / f"{name}.wav").is_file())
+            self.assertTrue(source.is_file())
+
+    def test_six_stem_model_requires_its_own_local_checkpoint(self):
+        with tempfile.TemporaryDirectory() as temp:
+            model = Path(temp)
+            (model / "955717e8-8726e21a.th").write_bytes(b"x" * (1024 * 1024))
+            with self.assertRaisesRegex(SeparationError, "5c90dfd2-34c22ccb.th"):
+                validate_model_dir(model, "htdemucs_6s")
+
+
 if __name__ == "__main__":
     unittest.main()

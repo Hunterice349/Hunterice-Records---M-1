@@ -36,7 +36,7 @@ public:
  void adjustBpm(int,double); void setBpm(int,double); double getBpm(int) const; double getDetectedBpm(int) const; bool isHostBpmAvailable() const noexcept; double getPlaybackRatio(int) const noexcept; void setLoopEnabled(int,bool) noexcept; bool isLoopEnabled(int) const noexcept; void seek(int,double); double position(int) const; void beginScratch(int,double); void updateScratch(int,double,double); void endScratch(int); void collectRetired();
  void setEditorSize(int width,int height) noexcept; juce::Point<int> getEditorSize() const noexcept;
  void matchKeyAsync(int,std::function<void(bool,juce::String)> = {});
- void separateTrackAsync(int,const juce::File&,const juce::File&,std::function<void(bool,juce::String)> = {});
+ void separateTrackAsync(int,const juce::File&,const juce::File&,const juce::String& modelName = "htdemucs",std::function<void(bool,juce::String)> = {});
  void cancelSeparation() noexcept;
  void exportProcessedStemsAsync(int,const juce::File&,std::function<void(bool,juce::String)> = {});
  juce::String getDetectedKey(int) const;
