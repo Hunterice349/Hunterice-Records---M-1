@@ -44,7 +44,7 @@ the helper sets offline environment flags before starting Demucs.
 1. Load a source track into Deck A or Deck B.
 2. Choose the local htdemucs model folder and the stems output folder from
    the DU menu.
-3. Choose **Separate Deck A** or **Separate Deck B**. The current editor integration still runs Standard mode; the six-stem model is available through the helper CLI and its deterministic tests while the six-channel mixer/UI integration is being implemented.
+3. Choose **Separate Deck A** or **Separate Deck B**. The DU menu now offers Standard and Advanced model selection. Advanced runs all six sources and keeps Guitar/Piano WAVs in the result folder. The existing mixer still processes the four common stems; Guitar and Piano are exposed as direct raw-WAV drag buttons rather than processed mixer channels.
 4. M-1 exports the loaded deck to a temporary PCM WAV, runs Demucs on the CPU
    in a background worker, validates the selected model's output files, then imports the current four-stem-compatible set into that deck. The additional guitar/piano files from a six-stem helper run are preserved in the output folder but are not yet exposed in the plug-in mixer.
 5. Open the corresponding **Stem Mixer** to adjust each stem's gain, Mute,
@@ -57,8 +57,9 @@ The editor remains responsive during separation. A completed result is saved
 under a new subfolder named after the source file. Existing result folders are
 never overwritten. All stems in the selected model's manifest must have matching formats and lengths and
 must match the source timeline within 100 ms before publication. The existing in-plugin
-stem mixer still displays the four Standard stems; six-channel mixer controls and drag
-buttons are a separate integration step.
+stem mixer applies gain/mute/solo and processed export to the four common stems. Guitar
+and Piano are exposed as separate direct raw-WAV drag sources in Advanced mode; their
+per-stem processing controls are not yet implemented.
 
 ## Offline command-line use
 
