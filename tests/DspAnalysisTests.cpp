@@ -454,6 +454,40 @@ void testPitchShifterFrequencyAccuracy() {
     }
 }
 
+void testPitchShifterStereoImageCoherence() {
+    constexpr int blockSize = 512;
+    constexpr int totalSamples = static_cast<int>(sr * 2.0);
+    for (const float rightPolarity : {1.0f, -1.0f}) {
+        m1::PitchShifter shifter;
+        shifter.prepare(sr, blockSize);
+        shifter.setSemitones(7.0f);
+        juce::AudioBuffer<float> block(2, blockSize);
+        float maximumChannelError = 0.0f;
+        int sampleIndex = 0;
+        while (sampleIndex < totalSamples) {
+            const int count = juce::jmin(blockSize, totalSamples - sampleIndex);
+            for (int i = 0; i < count; ++i) {
+                const float sample = 0.3f * std::sin(
+                    juce::MathConstants<float>::twoPi * 440.0f *
+                    static_cast<float>(sampleIndex + i) / static_cast<float>(sr));
+                block.setSample(0, i, sample);
+                block.setSample(1, i, sample * rightPolarity);
+            }
+            shifter.process(block, count);
+            for (int i = 0; i < count; ++i) {
+                const float expectedRight = block.getSample(0, i) * rightPolarity;
+                maximumChannelError = juce::jmax(
+                    maximumChannelError, std::abs(block.getSample(1, i) - expectedRight));
+            }
+            sampleIndex += count;
+        }
+        check(maximumChannelError < 1.0e-6f,
+              rightPolarity > 0.0f
+                  ? "Pitch shifting preserves identical left/right stereo content"
+                  : "Pitch shifting preserves opposite-polarity stereo content");
+    }
+}
+
 void testPitchShifterTransitionClickSafety() {
     constexpr int blockSize = 256;
     constexpr int totalBlocks = 240;
@@ -730,6 +764,7 @@ int main() {
     testPitchShifterRejectsNonFiniteControls();
     testPitchShifterScratchTransition();
     testPitchShifterFrequencyAccuracy();
+    testPitchShifterStereoImageCoherence();
     testPitchShifterTransitionClickSafety();
     testPitchShifterNonFiniteInputAndBlockStress();
     if (failures != 0) {
