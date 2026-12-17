@@ -115,9 +115,21 @@ private:
   }
   void paint(juce::Graphics&)override;
   void mouseDoubleClick(const juce::MouseEvent&)override;
+  void mouseDown(const juce::MouseEvent&)override;
+  void mouseUp(const juce::MouseEvent&)override;
+  void valueChanged()override;
+  void setGestureCallbacks(std::function<void()> start,
+                           std::function<void(double,double)> move,
+                           std::function<void()> end){
+   onGestureStart=std::move(start);onGestureMove=std::move(move);onGestureEnd=std::move(end);
+  }
  private:
   juce::Image skinImage,meshAtlas;
   juce::Label valueEditor;
+  std::function<void()> onGestureStart,onGestureEnd;
+  std::function<void(double,double)> onGestureMove;
+  bool gestureActive=false;
+  double previousGestureValue=0.0,lastGestureTimeMs=0.0;
  };
  class BpmDisplay:public juce::Label{
  public:
