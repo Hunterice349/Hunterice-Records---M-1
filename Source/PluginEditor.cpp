@@ -160,9 +160,9 @@ HuntericeRecordsM1AudioProcessorEditor::HuntericeRecordsM1AudioProcessorEditor(H
   statusText("MATCH KEY - analysing both tracks...");
   proc.matchKeyAsync(1,[safe](bool ok,juce::String message){if(safe)safe->statusText(ok?message:"MATCH KEY FAILED - "+message);});
  };
- du.setTooltip("Offline DU: separate the selected deck into drums, bass, other and vocals");
- du.onClick=[this]{showDUMenu();};
- statusText("M-1 READY — click a deck screen to load audio.");startTimerHz(24);
+ du.setTooltip("One click: separate Deck A, then Deck B, and prepare all stems for the FL Studio Playlist");
+ du.onClick=[this]{runDU(0);};
+ statusText("M-1 READY — click a deck screen to load audio.");startTimerHz(60);
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::M1ButtonLookAndFeel::drawButtonBackground(
@@ -589,43 +589,46 @@ void HuntericeRecordsM1AudioProcessorEditor::chooseDUFolder(bool chooseModelFold
 }
 
 void HuntericeRecordsM1AudioProcessorEditor::runDU(int deck){
- if(!proc.getTrack(deck)){
-  statusText("DU: load a track into Deck "+juce::String(deck==0?"A":"B")+" first.");
-  return;
- }
- if(!duModelDirectory.isDirectory()
-    ||!duModelDirectory.getChildFile("955717e8-8726e21a.th").existsAsFile()){
-  statusText("DU: choose a folder containing the local htdemucs checkpoint first.");
-  return;
- }
- if(!duOutputDirectory.isDirectory()&&!duOutputDirectory.createDirectory()){
-  statusText("DU: could not create the stems output folder.");
-  return;
+ if(deck<0||deck>1)return;
+ if(deck==0&&(!proc.getTrack(0)||!proc.getTrack(1))){
+  statusText("DU: load both Deck A and Deck B. One click separates A first, then B.");return;
  }
  const auto sourceTrack=proc.getTrack(deck);
+ if(!sourceTrack){statusText("DU: Deck "+juce::String(deck==0?"A":"B")+" has no audio.");return;}
+ if(!duModelDirectory.isDirectory()||!duModelDirectory.getChildFile("955717e8-8726e21a.th").existsAsFile()){
+  statusText("DU runtime/model is not installed. Install it once in the default M-1 models folder; no folder selection is needed.");return;
+ }
+ if(!duOutputDirectory.isDirectory()&&!duOutputDirectory.createDirectory()){
+  statusText("DU: could not create its automatic output folder.");return;
+ }
  const auto sourcePath=sourceTrack->path;
  const auto outputDirectory=duOutputDirectory;
- statusText("DU: separating Deck "+juce::String(deck==0?"A":"B")+" offline. The editor will stay open.");
+ statusText(deck==0?"DU: separating Deck A...":"DU: separating Deck B...");
  juce::Component::SafePointer<HuntericeRecordsM1AudioProcessorEditor> safe(this);
  proc.separateTrackAsync(deck,duModelDirectory,outputDirectory,[safe,deck,sourceTrack,sourcePath,outputDirectory](bool ok,juce::String message){
   if(!safe)return;
-  if(!ok){safe->statusText("DU FAILED — "+message);return;}
-  const auto currentTrack=safe->proc.getTrack(deck);
-  if(!currentTrack||currentTrack!=sourceTrack){
-   safe->statusText("DU COMPLETE — original stems saved, but the deck source changed; they were not loaded.");
-   return;
-  }
+  if(!ok){safe->statusText("DU FAILED ON DECK "+juce::String(deck==0?"A":"B")+" — "+message);return;}
+  if(safe->proc.getTrack(deck)!=sourceTrack){safe->statusText("DU cancelled: source deck changed during separation.");return;}
   const auto folder=outputDirectory.getChildFile(juce::File(sourcePath).getFileNameWithoutExtension());
-  safe->statusText("DU COMPLETE — validating and loading four stems...");
-  safe->proc.loadStemSetAsync(deck,folder,[safe,deck,sourceTrack,sourcePath,message](bool loaded,juce::String error){
+  safe->statusText("DU: loading Deck "+juce::String(deck==0?"A":"B")+" stems...");
+  safe->proc.loadStemSetAsync(deck,folder,[safe,deck,sourceTrack,outputDirectory,message](bool loaded,juce::String error){
    if(!safe)return;
-   const auto latestTrack=safe->proc.getTrack(deck);
-   if(!latestTrack||latestTrack!=sourceTrack){
-    safe->statusText("DU STEM LOAD CANCELLED — deck source changed.");
-    return;
+   if(safe->proc.getTrack(deck)!=sourceTrack){safe->statusText("DU cancelled: source deck changed while loading stems.");return;}
+   if(!loaded){safe->statusText("DU STEM LOAD FAILED — "+error);return;}
+   if(deck==0){safe->statusText("DU: Deck A ready. Now separating Deck B...");safe->runDU(1);return;}
+   juce::StringArray files;
+   for(int d=0;d<2;++d){
+    const auto track=safe->proc.getTrack(d);if(!track)continue;
+    const auto deckFolder=outputDirectory.getChildFile(juce::File(track->path).getFileNameWithoutExtension());
+    for(const auto* stem:{"drums","bass","other","vocals"}){
+     const auto file=deckFolder.getChildFile(juce::String(stem)+".wav");
+     if(file.existsAsFile())files.add(file.getFullPathName());
+    }
    }
-   if(loaded)safe->statusText("DU READY — "+message+" | Open the stem mixer when needed.");
-   else safe->statusText("DU STEM LOAD FAILED — "+error);
+   if(files.size()==8){
+    safe->statusText("DU READY — Deck A then Deck B. Drop the eight prepared WAVs into the FL Studio Playlist.");
+    juce::DragAndDropContainer::performExternalDragDropOfFiles(files,false,safe.getComponent());
+   }else safe->statusText("DU finished, but not all eight WAV files were found.");
   });
  });
 }
