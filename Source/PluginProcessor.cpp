@@ -1044,6 +1044,7 @@ void HuntericeRecordsM1AudioProcessor::getStateInformation(juce::MemoryBlock&d){
  auto sa=getStemSet(0),sb=getStemSet(1);
  s.setProperty("aStemPath",sa?sa->directory:juce::String(),nullptr);s.setProperty("bStemPath",sb?sb->directory:juce::String(),nullptr);
  s.setProperty("aBpm",getBpm(0),nullptr);s.setProperty("bBpm",getBpm(1),nullptr);
+ s.setProperty("durationAlignmentMode",durationAlignmentMode.load(std::memory_order_relaxed),nullptr);
  s.setProperty("aLoop",loopA.load(),nullptr);s.setProperty("bLoop",loopB.load(),nullptr);
  s.setProperty("editorWidth",editorWidth.load(),nullptr);s.setProperty("editorHeight",editorHeight.load(),nullptr);
  if(auto xml=s.createXml())copyXmlToBinary(*xml,d);
@@ -1074,10 +1075,11 @@ void HuntericeRecordsM1AudioProcessor::setStateInformation(const void*d,int n){
  auto ap=s.getProperty("aPath").toString(),bp=s.getProperty("bPath").toString();
  auto asp=s.getProperty("aStemPath").toString(),bsp=s.getProperty("bStemPath").toString();
  const double av=s.getProperty("aBpm",120.0),bv=s.getProperty("bBpm",120.0);
+ const int savedDurationMode=juce::jlimit(0,1,static_cast<int>(s.getProperty("durationAlignmentMode",0)));
  const bool al=s.getProperty("aLoop",false),bl=s.getProperty("bLoop",false);
  setEditorSize(static_cast<int>(s.getProperty("editorWidth",1032)),static_cast<int>(s.getProperty("editorHeight",576)));
- for(auto*k:{"aPath","bPath","aStemPath","bStemPath","aBpm","bBpm","aLoop","bLoop","editorWidth","editorHeight"})s.removeProperty(k,nullptr);
- parameters.replaceState(s);bpmA.store(av);bpmB.store(bv);loopA.store(al);loopB.store(bl);bpmOffsetA.store(0.0);bpmOffsetB.store(0.0);
+ for(auto*k:{"aPath","bPath","aStemPath","bStemPath","aBpm","bBpm","durationAlignmentMode","aLoop","bLoop","editorWidth","editorHeight"})s.removeProperty(k,nullptr);
+ parameters.replaceState(s);bpmA.store(av);bpmB.store(bv);durationAlignmentMode.store(savedDurationMode,std::memory_order_relaxed);loopA.store(al);loopB.store(bl);bpmOffsetA.store(0.0);bpmOffsetB.store(0.0);
  restorePath(0,ap,av,asp);restorePath(1,bp,bv,bsp);
 }
 juce::AudioProcessorEditor* HuntericeRecordsM1AudioProcessor::createEditor(){return new HuntericeRecordsM1AudioProcessorEditor(*this);}
