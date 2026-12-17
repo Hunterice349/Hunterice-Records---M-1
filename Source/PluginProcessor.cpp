@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "ScratchPlayback.h"
+#include "DurationAlignment.h"
 #include <cmath>
 #include <algorithm>
 #include <numeric>
@@ -692,6 +693,18 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
     const double speedA=getPlaybackRatio(0), speedB=getPlaybackRatio(1);
     const bool scratchingA=scratchActiveA.load(std::memory_order_relaxed);
     const bool scratchingB=scratchActiveB.load(std::memory_order_relaxed);
+    bool loopReadA=loopA.load(std::memory_order_relaxed);
+    bool loopReadB=loopB.load(std::memory_order_relaxed);
+    if(getDurationAlignmentMode()==m1::DurationAlignmentMode::RepeatShort && trackA && trackB &&
+       trackA->rate>0.0 && trackB->rate>0.0 && !scratchingA && !scratchingB){
+     const double durationA=static_cast<double>(trackA->audio.getNumSamples())/trackA->rate/speedA;
+     const double durationB=static_cast<double>(trackB->audio.getNumSamples())/trackB->rate/speedB;
+     const auto alignment=m1::calculateDurationAlignment(durationA,durationB,m1::DurationAlignmentMode::RepeatShort);
+     if(alignment.valid && alignment.repeatCount>1){
+      if(durationA<durationB)loopReadA=true;
+      else if(durationB<durationA)loopReadB=true;
+     }
+    }
     const double playbackA=scratchingA?scratchVelocityA.load(std::memory_order_relaxed):speedA;
     const double playbackB=scratchingB?scratchVelocityB.load(std::memory_order_relaxed):speedB;
     shifterA.setSemitones(scratchingA?0.0f:juce::jlimit(-24.0f,24.0f,pitchShiftA.load()-static_cast<float>(12.0*std::log2(speedA))));
@@ -716,7 +729,7 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
             const double sampleB=sourceStartB+static_cast<double>(offset+i)*playbackB*(trackB?trackB->rate/rate:1.0);
             if(stemSetA){
              float l=0.0f,r=0.0f;const double stemPosition=sampleA*(stemSetA->rate/(trackA?trackA->rate:stemSetA->rate));
-             for(int st=0;st<4;++st){const float level=stemLevelA[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetA->audio[static_cast<size_t>(st)],0,stemPosition,loopA.load(std::memory_order_relaxed),scratchingA)*level;r+=readSample(stemSetA->audio[static_cast<size_t>(st)],1,stemPosition,loopA.load(std::memory_order_relaxed),scratchingA)*level;}}
+             for(int st=0;st<4;++st){const float level=stemLevelA[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetA->audio[static_cast<size_t>(st)],0,stemPosition,loopReadA,scratchingA)*level;r+=readSample(stemSetA->audio[static_cast<size_t>(st)],1,stemPosition,loopA.load(std::memory_order_relaxed),scratchingA)*level;}}
              deckBufferA.setSample(0,i,l);deckBufferA.setSample(1,i,r);
             }else{
              deckBufferA.setSample(0,i,trackA?readSample(trackA->audio,0,sampleA,loopA.load(std::memory_order_relaxed),scratchingA):0.0f);
@@ -724,7 +737,7 @@ void HuntericeRecordsM1AudioProcessor::processBlock(juce::AudioBuffer<float>& ou
             }
             if(stemSetB){
              float l=0.0f,r=0.0f;const double stemPosition=sampleB*(stemSetB->rate/(trackB?trackB->rate:stemSetB->rate));
-             for(int st=0;st<4;++st){const float level=stemLevelB[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetB->audio[static_cast<size_t>(st)],0,stemPosition,loopB.load(std::memory_order_relaxed),scratchingB)*level;r+=readSample(stemSetB->audio[static_cast<size_t>(st)],1,stemPosition,loopB.load(std::memory_order_relaxed),scratchingB)*level;}}
+             for(int st=0;st<4;++st){const float level=stemLevelB[static_cast<size_t>(st)].getNextValue();if(level>0.000001f){l+=readSample(stemSetB->audio[static_cast<size_t>(st)],0,stemPosition,loopReadB,scratchingB)*level;r+=readSample(stemSetB->audio[static_cast<size_t>(st)],1,stemPosition,loopB.load(std::memory_order_relaxed),scratchingB)*level;}}
              deckBufferB.setSample(0,i,l);deckBufferB.setSample(1,i,r);
             }else{
              deckBufferB.setSample(0,i,trackB?readSample(trackB->audio,0,sampleB,loopB.load(std::memory_order_relaxed),scratchingB):0.0f);
@@ -948,8 +961,19 @@ double HuntericeRecordsM1AudioProcessor::getDetectedBpm(int i)const{return i<0||
 bool HuntericeRecordsM1AudioProcessor::isHostBpmAvailable()const noexcept{return hostBpmAvailable.load(std::memory_order_acquire);}
 double HuntericeRecordsM1AudioProcessor::getPlaybackRatio(int i)const noexcept{
  if(i<0||i>1)return 1.0;
- return m1::alignedPlaybackRatio(i,0.0,getBpm(0),getDetectedBpm(0),
-                                  0.0,getBpm(0),getDetectedBpm(1));
+ const double base=m1::alignedPlaybackRatio(i,0.0,getBpm(0),getDetectedBpm(0),
+                                             0.0,getBpm(0),getDetectedBpm(1));
+ if(getDurationAlignmentMode()!=m1::DurationAlignmentMode::PitchPreservingStretch)return base;
+ const auto trackA=std::atomic_load(&a), trackB=std::atomic_load(&b);
+ if(!trackA||!trackB||trackA->rate<=0.0||trackB->rate<=0.0)return base;
+ const double ratioA=m1::alignedPlaybackRatio(0,0.0,getBpm(0),getDetectedBpm(0),0.0,getBpm(0),getDetectedBpm(1));
+ const double ratioB=m1::alignedPlaybackRatio(1,0.0,getBpm(0),getDetectedBpm(0),0.0,getBpm(0),getDetectedBpm(1));
+ const double durationA=static_cast<double>(trackA->audio.getNumSamples())/trackA->rate/ratioA;
+ const double durationB=static_cast<double>(trackB->audio.getNumSamples())/trackB->rate/ratioB;
+ const double shorter=juce::jmin(durationA,durationB), longer=juce::jmax(durationA,durationB);
+ if(shorter<=0.0||longer<=0.0||durationA==durationB)return base;
+ const double thisDuration=i==0?durationA:durationB;
+ return thisDuration< longer?base*(shorter/longer):base;
 }
 void HuntericeRecordsM1AudioProcessor::setLoopEnabled(int i,bool enabled) noexcept{if(i==0)loopA.store(enabled,std::memory_order_release);else if(i==1)loopB.store(enabled,std::memory_order_release);}
 bool HuntericeRecordsM1AudioProcessor::isLoopEnabled(int i)const noexcept{return i==0?loopA.load(std::memory_order_acquire):(i==1?loopB.load(std::memory_order_acquire):false);}
